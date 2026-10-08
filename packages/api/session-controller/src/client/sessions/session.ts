@@ -61,6 +61,9 @@ const JUMP_PAGE_OPTIONS = {
   turnWindow: { ...HISTORY_PAGE_OPTIONS.turnWindow, minMessages: JUMP_PAGE_MESSAGES },
 }
 
+/** LOCAL MOD (#7527): wall-clock ceiling for one history open before a resync retries it. */
+const OPEN_CEILING_MS = 30_000
+
 interface PendingHistory {
   beforeSeq: SessionLogOffset
   hasMore: boolean
@@ -627,6 +630,14 @@ export class Session implements SessionFace {
       },
     })
     this.events = events
+    // LOCAL MOD (upstream discussion #7527): an open whose carrier never settles
+    // used to leave openState 'loading' forever (no timeout, no re-open). Cap one
+    // attempt and let a resync retry; a stale pass still publishes nothing.
+    const ceiling = setTimeout(() => {
+      if (generation === this.openGeneration && this.events === events && this.openState === 'loading') {
+        void this.resync()
+      }
+    }, OPEN_CEILING_MS)
     try {
       await events.open(HISTORY_PAGE_OPTIONS)
       if (generation !== this.openGeneration || this.events !== events) return
@@ -638,6 +649,7 @@ export class Session implements SessionFace {
       this.openState = 'error'
       this.openError = error
     } finally {
+      clearTimeout(ceiling)
       if (generation === this.openGeneration) this.notifier.markDirty()
     }
   }

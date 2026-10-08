@@ -71,8 +71,12 @@ const DEFAULT_COMPRESSION: JsonlCompression = 'zstd'
  * Internal scheduling constant, not deployment configuration: balance
  * frame-boundary event-loop yields against `setImmediate` overhead. One frame
  * remains an indivisible synchronous decode.
+ * LOCAL MOD (upstream discussion #6978): 500ms let one decode slice monopolize
+ * the host event loop long enough to stall concurrent session opens and live
+ * agent streams while a writer is active; 10ms caps the block ~170ms per the
+ * thread's benchmarks at negligible throughput cost.
  */
-const ZSTD_DECODE_YIELD_INTERVAL_MS = 500
+const ZSTD_DECODE_YIELD_INTERVAL_MS = 10
 
 /** Assert that the independently decodable first frame contains only the header record. */
 function assertZstdHeaderFrame(plaintext: Buffer): void {
