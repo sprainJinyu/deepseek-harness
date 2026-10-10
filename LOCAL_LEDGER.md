@@ -131,3 +131,16 @@ g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护
   - `ui-layout` 116/116 测试全部通过。
   - 动态 ESM import 探针全部通过。
   - 官方 0.2.0 桌面端为 ~300MB 重型 Electron，而本机原生 Swift WKWebView（552KB）架构提供瞬间启动、零冗余内存开销、`Cmd+Opt+T` 窗口置顶、窗口关闭后台 Agent 不中断等独有优势。0.2.0 全部 UI/内核能力完全由 Web/Host 服务驱动，原生薄壳架构完美兼容。
+
+### 2026-10-10（手机移动端远程访问方案落地与 365 天持久免密改造）
+- 目标：实现手机全天候随身远程访问 DSH，且保留原生 PWA 全屏沉浸体验；解决重复扫码/登录问题。
+- 本地改动：
+  1. `packages/client/connection/src/index.ts`：将 `cookieMaxAgeDays` 默认值与回退值由 30 天扩展为 365 天（1 年）。
+  2. `packages/bundle/web-app/cordis.patch.yml`：在 connection 行显式注入 `cookieMaxAgeDays: 365`。
+  3. `/Users/zjy/.local/bin/dsh-web-service`：启动参数追加 `--trusted-host zjy-mac-mini.tailebb7f8.ts.net --trusted-host zjy-mac-mini.tailebb7f8.ts.net:3080 --trusted-host 100.67.109.28 --trusted-host 100.67.109.28:3080`，放行 Tailscale 域名与私网 IP 穿透 `/api` 安全栅栏。
+  4. 网络基础设施：配置 Tailscale Serve 监听 8443 反代至 `127.0.0.1:3080`（`https://zjy-mac-mini.tailebb7f8.ts.net:8443`），由 Tailscale 自动托管 Let's Encrypt 证书并终结 TLS，满足移动端 PWA 安装全屏必需的 HTTPS 契约。
+  5. 沉淀全局通用工具：`dsh-qr`（存放在 `~/Developer/agent/bin/dsh-qr`，软链至 `/opt/homebrew/bin/dsh-qr`），自动提取日志最新 token、生成 Tailscale 与局域网 URL，并直接在终端输出 ANSI 二维码供手机相机扫码。
+- 验证矩阵：
+  - `browser-auth.host.spec.ts` 6/6 单测全部绿标。
+  - curl 实测 `https://zjy-mac-mini.tailebb7f8.ts.net:8443/?token=...` 返回 303 并签发 `Max-Age=31536000`（精确 1 年）持久 Cookie。
+  - curl 携带 Cookie 请求返回 HTTP/2 200，API 栅栏正常放行。
