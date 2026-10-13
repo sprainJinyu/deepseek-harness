@@ -144,3 +144,20 @@ g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护
   - `browser-auth.host.spec.ts` 6/6 单测全部绿标。
   - curl 实测 `https://zjy-mac-mini.tailebb7f8.ts.net:8443/?token=...` 返回 303 并签发 `Max-Age=31536000`（精确 1 年）持久 Cookie。
   - curl 携带 Cookie 请求返回 HTTP/2 200，API 栅栏正常放行。
+
+### 2026-10-13（平滑升级至 v0.2.1-alpha.2 并保留全部定制补丁）
+- 目标：将源码主干平滑变基同步至官方最新 `v0.2.1-alpha.2`，获得思考过程机翻、Git Worktrees 插件、AGENTS.md 规范支持、working_directory 工具、独立字体字号控制、Agent Teams 直连通信及最新安全/稳定性修复；同时 100% 保持本地自研的全部原生能力。
+- 变基与本地补丁保全：
+  1. `DesktopAttention` 原生 macOS Dock 注意力体系（红色角标、会话等待弹跳）。
+  2. `ModelSelect downInsideRef` WKWebView 点击防吞修复。
+  3. `session-persistence-jsonl` 解码切片 10ms 调优。
+  4. `api-session-controller` 30s open ceiling 兜底自愈。
+  5. `frontend-static` HTML no-store 防缓存穿透。
+  6. `cookieMaxAgeDays: 365` 手机端 365 天长效免密 Cookie。
+  7. 清理因上游重构移动而残留的 11 个旧包目录，避免构建干扰。
+  8. 联动更新 `~/.dsh/profiles/web`：软链本地最新的 `agent-team-profile` 0.2.1-alpha.2，解决旧版本 peerDependencies 兼容告警。
+- 验证矩阵：
+  - `tsc -b tsconfig.host.json`、`tsdown host`、`tsc -b tsconfig.client.json`、`tsdown client`、`dsh-web-frontend` 全链路构建成功。
+  - `browser-auth.host.spec.ts` 8/8 单测全部通过。
+  - 守护服务正常运行（PID 常驻），curl 本地 3080 及 Tailscale HTTPS 8443 返回 303 并签发精确 1 年 Cookie（Expires 2027-10-13）。
+  - `dsh-qr` 输出二维码与链接正常。
