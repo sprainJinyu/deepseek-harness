@@ -185,3 +185,22 @@ g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护
 - 体检扫描改为只认工作区包名和 pnpm 已经链出的目录。lockfile 里有名字不再算已安装，避免再漏掉「lock 还在、目录被删」。`dsh_health_check.py --cron --no-notify` 退出码 0。
 - LaunchAgent `com.dsh-health-check` 已 `launchctl bootstrap`，每日 08:10 跑，日志 `/tmp/dsh-health-check.log` 与 `~/logs/dsh/dsh-health.log`。
 - `dsh plugin --profile web --version` 退出码 0。09:27 那次 boot 之后没有新的 vision-link / disabling 行。
+
+### 2026-10-19（平滑升级至 v0.2.1-rc.2 候选发布版并保留全部定制补丁）
+- 目标：将源码主干平滑变基同步至官方最新 `v0.2.1-rc.2`（包含 rc.1、alpha.5、alpha.4、alpha.3 累计 990 个 commits），获得 DeepSeek-V4.1-Flash-1017 适配、DeepSeek 原生 Search/Fetch API、自定义插件市场索引源、UI 模型推理等级调整、敏感凭据自动脱敏、PTC Node In-Memory 内存持久执行、SDK Resume 等全部重磅特性；同时 100% 保持本地自研的全部原生能力。
+- 变基与本地补丁保全：
+  1. `DesktopAttention` 原生 macOS Dock 注意力体系（红色角标、会话等待弹跳）。
+  2. `ModelSelect downInsideRef` WKWebView 点击防吞修复。
+  3. `session-persistence-jsonl` 解码切片 10ms 调优。
+  4. `api-session-controller` 30s open ceiling 兜底自愈。
+  5. `frontend-static` HTML no-store 防缓存穿透。
+  6. `cookieMaxAgeDays: 365` 手机端 365 天长效免密 Cookie。
+  7. 上游已官方内建 `packages/util/atomic-write`，整树依赖平滑解析。
+- 验证矩阵：
+  - `git rebase dsh-v0.2.1-rc.2` 零冲突平滑变基。
+  - `pnpm install` 27 秒快速完成。
+  - `tsc host`、`tsdown host`、`tsc client`、`tsdown client`、`dsh-web-frontend` 全链路自编译成功。
+  - `browser-auth.host.spec.ts` 10/10 单测全部通过。
+  - `dsh_health_check.py --cron --no-notify` 全项体检通过（exit 0）。
+  - 守护服务重启正常运行，curl 本地 3080 及 Tailscale HTTPS 8443 均返回 303 并签发精确 1 年 Cookie（Expires: 2027-10-19）。
+  - `dsh-qr` 输出二维码与链接正常。
