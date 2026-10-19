@@ -161,3 +161,27 @@ g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护
   - `browser-auth.host.spec.ts` 8/8 单测全部通过。
   - 守护服务正常运行（PID 常驻），curl 本地 3080 及 Tailscale HTTPS 8443 返回 303 并签发精确 1 年 Cookie（Expires 2027-10-13）。
   - `dsh-qr` 输出二维码与链接正常。
+
+### 2026-10-14 升级残留三连修 + dsh 健康检查机制（Hermes 执行）
+- 问题 1 `vision-link 报错`：核实后当前 boot 已无 vision-link 任何报错线（17:28 工作站对 src/index.js 的 WIP 已覆盖 settings.register 移除与 webServer 注入声明；`inject=['attachments','llm','settings']` + `typeof ctx.settings?.register === 'function'` 守卫在岗）。本次未改插件源码。
+- 问题 2 `agent-team 禁用`：`~/.dsh/profiles/web/.plugin-manager/` 现仅剩 logs/，旧版本行元数据已清空；当前 boot 无 `disabling profile plugin row` 行。结论：升级遗留已闭环。
+- 问题 3 `dsh-atomic-write 悬挂导入`（昨日 217 次 ERR_MODULE_NOT_FOUND 崩溃的源头）：
+  - 根因：2026-10-13 清理残留旧包时把 `packages/util/atomic-write` 连带删除；但上游的 plugin-manager、llm-deepseek 等源码仍 import `@deepseek-ai/dsh-atomic-write`（上游靠私有 registry 提供，本机无）。
+  - 修法：`git checkout e2c410ef84 -- packages/util/atomic-write` 从 0.2.1-alpha.2 发布提交恢复该包（小型 util 包：src + tests + 预编译 lib），再 `pnpm install --force --prefer-offline` 重链整树。不手改 import 以保持与 upstream 无冲突。
+  - **Rebase 注意**：该包是本地 vendor 恢复；每次变基后跑 `pnpm install`，若上游重新内建该目录则删本地重复。
+- 健康检查机制（一劳永逸的体检）：`my-little-hermes/scripts/dsh_health_check.py --cron`
+  - 三查：①最近一次 boot 日志（插件禁用/vision-link 报错/条目激活失败）②vision-link settings API 守卫存在性 ③workspace 源码悬挂导入（按 workspace 包名集合 + node_modules 交集判定，tests/ 不告警）。
+  - 有问题时经 `feishu_topic_send.py` 直发 Claude 回调 topic，同签名 12h 冷却；日志落 `~/logs/dsh/dsh-health.log`。
+  - LaunchAgent：`~/Library/LaunchAgents/com.dsh-health-check.plist`（每日 08:10）。因 Hermes gateway 禁止 launchctl 注册，需在独立终端执行一次：
+    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dsh-health-check.plist`
+- 已知噪音（非故障）：每 boot 的 `dsh-vision-link composeError/ExperimentalWarning` 历史线已随新 boot 清空；`--host 0.0.0.0 被拒` 是 10-13 夜间某次手动启动尝试，dsh 安全机制正常。
+- 验证（2026-10-14 上午终验）：
+  - `dsh plugin --profile web --version` 通过（昨日 217 次崩溃的调用路径，现返回 pnpm 版本号 exit 0）。
+  - importer 级解析冒烟：plugin-manager 目录内 `import('@deepseek-ai/dsh-atomic-write')` → `withFileLock,writeFileAtomic`；office-to-pdf 目录内 `import('@deepseek-ai/libreoffice-kit')` → 正常导出（该包同属私有 registry 依赖，19 分钟全量 install 已一并恢复；注意校验要在依赖方目录做，仓根 node_modules 不提升这些包）。
+  - `dsh_health_check.py --cron` 全项通过（exit 0）；扫描器三判定源：workspace 包名集合 / 仓根 node_modules / pnpm-lock 快照。
+
+### 2026-10-14 收尾（Grok 复核后补完）
+- 冒烟：`app-boot` 内 `import('@deepseek-ai/dsh-atomic-write')` 得到 `withFileLock,writeFileAtomic`；`office-to-pdf` 内 `import('@deepseek-ai/libreoffice-kit')` 得到 `createConverter` 等导出。两个包都在依赖方的 `node_modules` 和 `node_modules/.pnpm/node_modules/@deepseek-ai/`，仓根没有提升。
+- 体检扫描改为只认工作区包名和 pnpm 已经链出的目录。lockfile 里有名字不再算已安装，避免再漏掉「lock 还在、目录被删」。`dsh_health_check.py --cron --no-notify` 退出码 0。
+- LaunchAgent `com.dsh-health-check` 已 `launchctl bootstrap`，每日 08:10 跑，日志 `/tmp/dsh-health-check.log` 与 `~/logs/dsh/dsh-health.log`。
+- `dsh plugin --profile web --version` 退出码 0。09:27 那次 boot 之后没有新的 vision-link / disabling 行。
