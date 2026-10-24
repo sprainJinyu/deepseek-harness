@@ -65,6 +65,7 @@ g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护
 
 - 取 token：`grep -o 'token=[^ ]*' /Users/zjy/logs/dsh/dsh-web.log | tail -1`
 - 浏览器自动化：`tbrowse -i <url>` 取索引、`tappi click/type/paste <idx>`；**坑**：`tappi elements` 看不到 textarea；多标签抢焦点 → 用 `tappi newtab` 开独立标签；React 受控 textarea 用 `execCommand('insertText')` 或**直接原生 `form.submit()`** 绕开 disabled 按钮；GitHub PR 创建表单在本机 Chrome 不渲染（mergeability 卡死）、legacy `/pull/create` POST 已死、网页 GraphQL 缺 csrf → **建 PR 需 gh CLI（未装）或手动**（h）。
+- 会话复盘探针：`.scratch/extract-session.ts <file> [stats|digest|users|raw-types]`（多帧 zstd 全帧解压；v4 schema 要点：顶层 `seq/time(epoch ms)`、`user/message → data.content[]`、`assistant/message → data.message.content[]`、`tool/call → data.arguments` 为 JSON 字符串、agent/inbox/spliced 存队友消息）。
 - 客户端埋点技巧：临时 `window.__dbg` + `fetch('/__dbg?d=...')` beacon，host 侧在 frontend-static fallback 打 `console.log`（曾用于定位 #6997 类缺陷；用完即删）。
 - WebSocket 抓包技巧：页面内 patch `WebSocket.prototype.send` 过滤方法名（注意 typert 载荷可能不含明文方法名，结论需谨慎）。
 
@@ -204,3 +205,12 @@ g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护
   - `dsh_health_check.py --cron --no-notify` 全项体检通过（exit 0）。
   - 守护服务重启正常运行，curl 本地 3080 及 Tailscale HTTPS 8443 均返回 303 并签发精确 1 年 Cookie（Expires: 2027-10-19）。
   - `dsh-qr` 输出二维码与链接正常。
+
+### 2026-10-19（作战台委派插件 @local/dsh-ops-dispatch 安装与踩坑实录）
+- 目标：dev-playbook 工作区插件 `subagents/plugins/ops-dispatch/`（dispatch 委派工具 + Lead 危险写命令硬闸）装进 profile `web`。
+- 踩坑 1（本地目录 bundle 的依赖解析）：`install_bundle` 对工作区目录是 **link 安装**，Node 按模块真实路径解析 import——插件源目录内需要自己的依赖。修法：插件目录建 `node_modules/@deepseek-ai/dsh-tools -> <checkout>/packages/core/tools` 软链（lib 产物齐全，其自身依赖在 checkout 内自解析）；dev-playbook `.gitignore` 已加 `**/node_modules/`。注意 `link:` 依赖声明救不了（pnpm 只把 bundle 链进 profile，不往源目录装依赖）。
+- 踩坑 2（重复安装）：激活失败后直接重跑 `install_bundle` 报 `already-installed`；正确循环 = `remove_bundle` → `install_bundle`（均 live 生效）。
+- 踩坑 3（值 schema）：defineTool 的 output 值 schema 中嵌套对象必须显式 `additionalProperties: true|false`，否则 JsonSchemaError 拒绝激活（错误文案给到属性路径）。
+- 关键 API 契约（以后照抄）：宿主插件 `export function apply(ctx, config)` + `export const inject=['agents','agentTeams','tools']`；scoped 工具经 `agent.ctx.tools.register(defineTool({...}))`，逐 agent 挂 `ctx.on('agent/created')`；硬闸 `ctx.tools.guard(execution => string | undefined)`，execution={name,args,agent}；孵化 `spawnTeammate(agent,{name,description,prompt:[{type:'text',text}],context:'fresh',provider:'spawn',signal})`；身份判定 `tryMembership(agent).role === 'lead'`。
+- 验证：行 `include:ops-dispatch` active、application: applied、0 warnings；dispatch 工具与硬闸**仅新会话生效**（现有会话保留旧插件修订，需新会话冒烟）。
+- 参考实现：`packages/experimental/tool-agent-team/src/index.ts`；插件清单规范：`packages/preset/agent-preset/skills/cordis-plugin-development/references/host-plugin.md`。
