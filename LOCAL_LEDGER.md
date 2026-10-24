@@ -214,3 +214,21 @@ g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护
 - 关键 API 契约（以后照抄）：宿主插件 `export function apply(ctx, config)` + `export const inject=['agents','agentTeams','tools']`；scoped 工具经 `agent.ctx.tools.register(defineTool({...}))`，逐 agent 挂 `ctx.on('agent/created')`；硬闸 `ctx.tools.guard(execution => string | undefined)`，execution={name,args,agent}；孵化 `spawnTeammate(agent,{name,description,prompt:[{type:'text',text}],context:'fresh',provider:'spawn',signal})`；身份判定 `tryMembership(agent).role === 'lead'`。
 - 验证：行 `include:ops-dispatch` active、application: applied、0 warnings；dispatch 工具与硬闸**仅新会话生效**（现有会话保留旧插件修订，需新会话冒烟）。
 - 参考实现：`packages/experimental/tool-agent-team/src/index.ts`；插件清单规范：`packages/preset/agent-preset/skills/cordis-plugin-development/references/host-plugin.md`。
+
+### 2026-10-24（平滑升级至 v0.2.1-rc.3 并保留全部定制补丁）
+- 目标：变基同步至官方 `v0.2.1-rc.3`（相对 rc.2 仅 6 个提交：DeepSeek API-key 路由跟随官方 `/models` 列表 #6944、导航栏入口自定义 #6247、导航/预设选择埋点 #6600）。上游 master 同期狂飙（rc.2 后已 1500+ commits、日均 200+，LiveShare 协作协议等大特性蓄势），维持"跟随 release、不追 master"策略。
+- 升级前置整理：
+  1. 补提交上次遗留未入库的台账记录（ops-dispatch 一节，独立 `docs(ledger)` 提交）。
+  2. cua-macos 签名脚本 WIP（`build:native` 追加 `sign-native.sh` + `scripts/`）stash 保护、变基后原样恢复，未入库。
+- 变基与本地补丁保全（7/7）：`DesktopAttention` / `ModelSelect downInsideRef` / zstd 解码切片 10ms / 30s open ceiling / `frontend-static` HTML no-store / `cookieMaxAgeDays: 365`（含 cordis.patch.yml 注入）/ atomic-write（上游内建）。`git rebase dsh-v0.2.1-rc.3` 零冲突。
+- 验证矩阵：
+  - `pnpm install` 22 秒完成。
+  - `build:lib:host`（tsc + tsdown + desktop bundle）、`build:lib:client`、`dsh-web-frontend` 全链路自编译成功。
+  - 产物级核验：`ZSTD_DECODE_YIELD_INTERVAL_MS = 10` 已进 persistence-jsonl lib；`OPEN_CEILING_MS` 已进 session-controller client bundle；frontend-static lib 含 `no-store`。
+  - import 探针（在依赖方目录执行）：plugin-manager → atomic-write 得 `withFileLock,writeFileAtomic`；app-boot 59 exports；llm-deepseek ok。
+  - `browser-auth.host.spec.ts` 10/10 全绿。
+  - `dsh_health_check.py --cron --no-notify` 体检干净（exit 0）。
+  - 空闲判据（3 分钟 0 journal 写入 + 0 外部 ESTABLISHED）通过后 kickstart 重启守护；本次 boot 日志零 `disabling` / `ERR_MODULE_NOT_FOUND` / vision-link 报错线（注意：日志文件跨 boot 累积，扫描须先用最后一条 `dsh web:` token 行切出本次 boot 段，否则会把 alpha.1 时代的历史告警误判为现状）。
+  - `dsh --version` = 0.2.1-rc.3；curl 本地 3080 与 Tailscale 8443 均返回 303 并签发 `Max-Age=31536000` 精确 1 年 Cookie（Expires 2027-10-24）。
+  - `dsh plugin --profile web --version` exit 0（返回 pnpm 12.3.4，历史崩溃路径健康）；profile 4 行依赖全在位（agent-team-profile / ops-dispatch / vision-link 均 link 本地）。
+- 踩坑（vitest 运行位置）：在包目录内 `pnpm exec vitest run tests/xxx.spec.ts` 报 "No test files found"（workspace include globs 以仓库根解析）；必须在仓库根执行 `pnpm exec vitest run packages/<域>/<包>/tests/xxx.spec.ts`。
