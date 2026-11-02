@@ -232,3 +232,61 @@ g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护
   - `dsh --version` = 0.2.1-rc.3；curl 本地 3080 与 Tailscale 8443 均返回 303 并签发 `Max-Age=31536000` 精确 1 年 Cookie（Expires 2027-10-24）。
   - `dsh plugin --profile web --version` exit 0（返回 pnpm 12.3.4，历史崩溃路径健康）；profile 4 行依赖全在位（agent-team-profile / ops-dispatch / vision-link 均 link 本地）。
 - 踩坑（vitest 运行位置）：在包目录内 `pnpm exec vitest run tests/xxx.spec.ts` 报 "No test files found"（workspace include globs 以仓库根解析）；必须在仓库根执行 `pnpm exec vitest run packages/<域>/<包>/tests/xxx.spec.ts`。
+
+### 2026-10-26（后台无响应，采样后重启恢复）
+- PID 89396 自 10-24 17:20 运行近 47 小时，CPU 87.2%，RSS 约 3.7 GiB，sample physical footprint 5.3G；3080 仍监听但本机 HTTP 10 秒无字节响应。
+- 重启前核查：最近 3 分钟无 session.v3.jsonl.zstd 写入，进程无外部 ESTABLISHED 连接，仅本机前端连接。
+- 采样保存于 `/Users/zjy/Developer/agent/.scratch/dsh-hang-20261026/process-sample.txt`：主线程样本均停留在 fs stat rejection 后的微任务执行，含 AsyncGenerator / Proxy 调用；与历史 OOM 栈相似，但尚不能定位具体 JS 源码或断言内存泄漏。
+- 执行 launchctl kickstart -k 后 PID 25599；CPU 回落 0.4%，RSS 约 242 MiB。无认证 HTTP 401 耗时 4ms；现有 token 认证 303、带 cookie 页面 200，HTML boot manifest 存在。后台恢复；桌面如保留旧卡住状态需 Cmd+R。
+- 健康检查盲点：当天 08:10 仍报告 0 项问题，现有静态日志/依赖检查不足以检测事件循环卡死，应后续补带超时的 HTTP 活性检查。
+
+### 2026-10-26 补查：受影响会话与活动检查更正
+- 当前会话格式已为 `session.v4.jsonl.zstd`；此前只匹配 v3 的空闲检查范围不完整。补扫今日 v4 事件：重启前最后事件为 16:22:46，仍早于诊断/重启超过 3 分钟，但以后必须兼容 v4，不能沿用 v3 文件名。
+- 「知识图谱一键拓展流程」`session-fd1524b4-2ec0-4348-aae7-da1863f675a8`：16:22:40 第 5 回合第 106 步结束为 interrupted；此前 grep 已正常退出，正在收尾更新 B07 交付文档。
+- 「省钱季卡会员权益改图」`session-ee78eaec-914f-46ac-b167-c3009c02e45c`：16:22:46 第 1 回合第 3 步结束为 interrupted；此前两份案例 read 与 read_image 均已返回。重启后 16:31:16 有用户“继续”与 turn/start。
+- 「知识图谱创建接口设计」16:21:55 已 completed；相关两个部署/复验子会话分别于 16:17:42 / 16:20:03 completed。
+- 可以识别中断会话，但没有证据将主线程异常归因到其中某一个；interrupted 事件本身不说明中断来源，原生采样亦不含 session ID。
+
+### 2026-10-28（dev-playbook 委派入口收敛与运行态验证）
+- 自写 `subagents/plugins/ops-dispatch` 升至 1.2.0：旧 dispatch 仅返回工具／主会话入口；工作台会话从 CALLING.md 的短段注入委派判断系统提示，其他目录不注入。固定操作直调，先消歧，独立任务有收益时再委派；原生 Team API、模型、账号、数量与上下文配置不改。
+- 真实宿主发现旧接口记录已过期：tools.guard 读取 `execution.arguments`，不是旧台账所写 `args`。已修；此前替身沿用旧字段，不能证明真实执行拦截有效。
+- 本机 composed web 配置显示：顶层直式 subagent 已禁用，但 standard 等预设内部仍注册 subagent／subagent_fork；当前内置提示依可见工具动态生成，不应把历史工具名一律归因于旧上下文。
+- 9 项针对性测试通过；经 dsh web + 临时 overlay 的真实 Loader／standard 预设验证：系统提示含统一规则（385 字符，位于 Team 说明之前），旧专员名被真实工具管道拒绝，独立协作工具保留，最终验证 0 模型步骤。首次失败探针曾产生一个隔离子会话（1 步、1128 输出 token），已终止；后续探针加入兜底阻断。证据与备份位于 dev-playbook/.scratch/dsh-delegation-policy-20261028/。
+- 主力实例切换须观察空闲：近期无 journal 写入且无外部活动连接；本轮不强杀活跃任务。最终切换结果回写 dev-playbook 的 DSH孵化入口核对。
+
+- 2026-10-28 后续启用结果：空闲切换已完成，主力 PID 19446 → 31998，原认证 HTTP 200、boot manifest 正常；切换前无活跃会话／步骤／待处理调用，近 3 分钟无写入且无外部连接。最终记录：dev-playbook/ops/07-架构与知识/DSH空闲切换结果.md。
+
+### 2026-10-28（业务排查会话复盘：源码 502 与重复调用）
+- 核查 session-6a1494ff-920f-4cc0-8bdc-a1c3e8f09ed5 至 seq 499：首条请求到根因约 21 分 52 秒，57 个模型步骤、76 次工具调用，无 subagent／Team 孵化。不能把本例慢因继续归结为委派。
+- code-search 的 Sourcegraph 请求用 sys.exit，而 read／repos／status 外层只接 Exception，造成回退与独立诊断失效。工作台脚本现已修：read 直接 GitLab，HTTP 错误可捕获，status 报两项且故障退出 1；6 项回归通过，实际指定分支文件 328 ms 读到，Sourcegraph 同时仍 502。
+- 会话还将 trace ID 当环境号、混淆部署分支与构建提交、猜结果文件名、重复执行明确 SQL_BLOCKED 的 USE 查询。CALLING 短段补失败停止和证据精度，根入口明确需要源码才查版本；当前插件每次组装读取该段，不改 DSH 源码／账号／profile，不重启活跃主力进程。
+- 详情与覆盖限制：dev-playbook/ops/07-架构与知识/案例复盘/2026-10-28-DSH源码读取502与重复排查.md。业务写库、修代码和部署仍由原会话处理，本次没有接手执行。
+
+### 2026-10-28（生产／测试场景工作区调研）
+- 本机 skill-filesystem 以最近 .git 为项目根，缺 Git 时使用 cwd；普通仓库子目录不会自动隔离根技能。用户希望同时支持 DSH、Codex、反重力，当前建议同级场景工作目录，公共场景定义与工具仍维护在 dev-playbook。
+- ops-dispatch 的 inWorkbench 目前只匹配 dev-playbook 及子目录；若后续创建同级场景，须明确登记范围或验证公共规则加载，不能假定已继承委派提示／旧专员检查。此次仅调研记录，未改 profile、插件代码、主力进程或模型配置。
+- 方案与待验收项：dev-playbook/ops/07-架构与知识/场景工作区方案.md。
+
+### 2026-10-28（场景日志 Skill 接入与零模型验证）
+- dev-playbook 生产／测试子目录分别挂 prd-log-data-query／test-log-data-query，固定环境脚本共用查询核心；DSH 默认 Git 根发现不变，场景通过 dsh-log-skills.patch.yml 插入独立 provider，不替换标准预设。
+- 两项真实 web profile 验证发现及读取对应 Skill、未见另一场景，0 模型步骤；临时实例均已关闭。未修改／重启主力 3080 或模型账号配置。根级公共 Skill 仍保留并指引场景脚本，完整隔离未完成。
+- Codex 实际发现与两环境只读查询通过，反重力 UI 读取超时尚未验收。详情：dev-playbook/ops/07-架构与知识/场景日志接入验收.md。
+
+- 2026-10-28 场景目录按用户要求改为 prod-troubleshooting、test-troubleshooting、development。DSH 局部挂载绝对路径及测试已同步；两项真实 profile 验证仍通过，0 模型步骤，主力进程与全机配置未改。
+
+
+### 2026-10-29（dev-playbook角色原生技能发现适配，主力待启用）
+- 默认skill-filesystem按Git根发现，角色子目录AGENTS被读取不等于原生Skill已注册。工作台ops-dispatch1.3.0新增scene-skills.js，复用现有dsh-skill-filesystem并按查询cwd／真实路径过滤四角色；公共／用户／内置provider不变，不改DSH核心、账号或全局profile。依赖与既有dsh-tools一样链接当前checkout。
+- 9项真实web profile发现／原生skill加载验收通过，含默认不带角色patch及旧patch兼容；同一Agent通过working_directory切四角色、根、角色子目录、旧软链及仓外共8视图无串场，0模型步骤。9项旧入口与1项真实委派策略回归通过。
+- 主力3080 PID31998仍有活动会话／外部连接，未重启或热卸载。实现完成不表示主力已启用；当前运行态仍可按角色AGENTS明确路径读Skill兜底。切换须再次确认无活跃步骤／待处理调用、近3分钟无会话写入且无外部连接。证据、回退及最新状态：dev-playbook/ops/07-架构与知识/DSH场景技能发现修复.md。
+
+
+### 2026-10-29（fee2c9c0完整会话复盘，未改运行态）
+- 核对至seq796：60分05秒、106模型步骤、118工具调用；关键偏差是把报错当库内事实、实际定义带128前缀仍沿删索引绕过、工具返回字段／SQL错误误读、已读IDEA优先及test包含编译规则仍走重复Maven验证。新查库短规则已在seq361的system/message出现，说明后续绕行不能全部归于旧上下文。未接管原任务、未重启主力或回滚业务提交；完整证据与针对性建议见dev-playbook/ops/07-架构与知识/案例复盘/2026-10-29-DSH数据库归属不明仍试查.md#全程补查不直接的步骤及交付问题。
+
+
+### 2026-10-29（4ff20c64分析场景编译等待复核）
+- 最近轮次绕开公共构建入口，裸mvn3.9.9/JDK17因Lombok失败，再临时切JDK8编译；16:34:09任务已结束，后续13项测试通过，不是持续编译死锁。管道tail再echo会掩盖真实Maven退出码。
+- 工作台分析角色现已直链DEVELOPMENT构建／测试入口，CALLING动态段明确普通Java优先可用IDEA、Maven复用登记环境及真实结果；已有当前代码的有效验证不得因换入口／补格式再跑。10项兼容及真实profile回归通过，未改DSH核心或重启主力，也未接管业务验证。记录：dev-playbook/ops/07-架构与知识/案例复盘/2026-10-29-DSH分析场景绕开构建入口.md。
+
+- 4ff20c64收尾核实：仍额外重编79秒，16:40:53返回Maven真实退出码0，第7回合seq541 completed；13项既有单测已通过。已补文本规则不等于本次在途动作已被改变，复用已有验证的实际效果继续跟进。
