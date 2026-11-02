@@ -313,3 +313,19 @@ g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护
   - 健康体检：`dsh_health_check.py --cron --no-notify` 输出 `✅ dsh 体检干净`（exit 0）。
   - 空闲判据与平滑重启：经确认近 3 分钟 0 session 写入且无外部网络连接后，执行 `launchctl kickstart -k gui/$(id -u)/com.deepseek.dsh-web` 重启；主力进程平滑切至 PID 84813（CPU 0.4%，RSS 约 271MB）。
   - 版本与探针校验：`dsh --version` = 0.2.1-rc.5；HTTP 401 探针带 `cache-control: no-store`；`dsh-qr` 输出二维码与 1 年有效远程链接正常。
+
+### 2026-11-02（Markdown UI 增强落地：GitHub Alerts + Mermaid 可视化 + 表格质感）
+- 目标：补齐 DSH 原生 Markdown 渲染器的展示能力，支持标准 GitHub Alerts 语义卡片、Mermaid 架构流程图交互渲染及表格美化，确保流式输出零白屏、零闪烁。
+- 架构裁决：
+  - 放弃外部 MutationObserver DOM 替换（流式打字与 React 18 reconciliation 冲突易报 removeChild 崩溃并存在 FOUC 闪烁）；
+  - 采用 AST 原生组件层方案：在 `packages/client/ui-primitives/src/markdown/render.tsx` 针对 `blockquote` 与 `code (lang=mermaid)` 路由分流，逻辑收敛至独立组件 `AlertBlock` 与 `MermaidBlock`。
+- 实现细节：
+  1. `AlertBlock`：支持 NOTE、TIP、IMPORTANT、WARNING、CAUTION 5 种语义类型；内嵌专属 SVG 图标与主题自适应强调色（--alert-color/--alert-bg）；自动剥离首行前置标记并保留内部完整 Markdown 节点（粗体、代码、链接）；普通引用块 100% 保持原生不变。
+  2. `MermaidBlock`：按需懒加载 `mermaid` 运行时（0 启动开销与包体积膨胀）；流式打字期间显示源码预览与"生成中..."状态保护；流式结束后自动渲染交互式 SVG 并提供 [图表 / 源码] 双模切换及代码复制；内建 Error Boundary，语法错误友好降级至源码视图，坚决不向外抛异常。
+  3. 表格质感：为 `MarkdownText.module.css` 补充隔行微斑马纹（`tr:nth-child(even)`）与圆角包裹。
+- 验证矩阵：
+  - 自动化单测：编写 `alert.client.spec.tsx`（6/6）与 `mermaid.client.spec.tsx`（3/3），连同既有 `markdown.client.spec.tsx`（35/35），合计 44/44 全绿通过。
+  - 构建矩阵：`tsc -b tsconfig.client.json --noCheck`、`tsdown client`、`tsdown host` 打包全部成功。
+  - 补丁保护：`ZSTD_DECODE_YIELD_INTERVAL_MS = 10` 等既有 7 项定制补丁完好。
+  - 提交：`4db6f44343`（feat(ui-primitives): add GitHub Alerts and Mermaid diagrams to MarkdownText）。
+  - 空闲安全保护：执行重启前巡检发现用户正在 `dev-playbook` 运行业务任务，严格恪守“不强杀活跃任务”铁律，暂缓热启，静态产物已就绪。
