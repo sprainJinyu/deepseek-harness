@@ -290,3 +290,26 @@ g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护
 - 工作台分析角色现已直链DEVELOPMENT构建／测试入口，CALLING动态段明确普通Java优先可用IDEA、Maven复用登记环境及真实结果；已有当前代码的有效验证不得因换入口／补格式再跑。10项兼容及真实profile回归通过，未改DSH核心或重启主力，也未接管业务验证。记录：dev-playbook/ops/07-架构与知识/案例复盘/2026-10-29-DSH分析场景绕开构建入口.md。
 
 - 4ff20c64收尾核实：仍额外重编79秒，16:40:53返回Maven真实退出码0，第7回合seq541 completed；13项既有单测已通过。已补文本规则不等于本次在途动作已被改变，复用已有验证的实际效果继续跟进。
+
+### 2026-11-02（平滑升级至 v0.2.1-rc.5 并保留全部定制补丁）
+- 目标：变基同步至官方 `v0.2.1-rc.5`（相对 rc.3 合入 13 个提交，核心特性包括：修复 Web 端思考块/Reasoning Block 渲染与折叠 `#7484`、修复 ACP stdout 污染 `#7168`/`#7179`、修复 View Tab Tooltip 溢出提示 `#7183`/`#7342` 等）。
+- 升级前置整理：
+  1. 补提交上次遗留未入库的台账记录（session review 与故障记录，commit `26b771117b`）。
+  2. cua-macos 签名脚本 WIP（`packages/experimental/cua-macos/scripts/`）stash 保护、变基后原样恢复，未入库。
+- 变基与本地补丁保全（7/7 全部在位）：
+  - `DesktopAttention`：ui-layout lib 验证通过
+  - `ModelSelect downInsideRef`：保留
+  - zstd 解码切片 10ms：`ZSTD_DECODE_YIELD_INTERVAL_MS = 10` 进 persistence-jsonl lib
+  - 30s open ceiling：`OPEN_CEILING_MS = 30_000` 进 session-controller client bundle
+  - `frontend-static` HTML no-store：`cache-control: no-store` 验证通过
+  - `cookieMaxAgeDays: 365`：browser cookie 365 天持久化保持
+  - atomic-write：上游内建
+  - `git rebase dsh-v0.2.1-rc.5` 8 个提交零冲突变基。
+- 验证矩阵：
+  - `pnpm install` 2.5 秒完成。
+  - Host 面：`tsc -b tsconfig.host.json --noCheck` + `tsdown host` 打包成功；`persistence-jsonl` lib 独立产物验证通过。
+  - Client 面：`tsc -b tsconfig.client.json --noCheck --force` + `tsdown client` 全量 bundle 成功。
+  - 单元测试：`vitest run packages/client/connection/tests/browser-auth.host.spec.ts` 10/10 全绿。
+  - 健康体检：`dsh_health_check.py --cron --no-notify` 输出 `✅ dsh 体检干净`（exit 0）。
+  - 空闲判据与平滑重启：经确认近 3 分钟 0 session 写入且无外部网络连接后，执行 `launchctl kickstart -k gui/$(id -u)/com.deepseek.dsh-web` 重启；主力进程平滑切至 PID 84813（CPU 0.4%，RSS 约 271MB）。
+  - 版本与探针校验：`dsh --version` = 0.2.1-rc.5；HTTP 401 探针带 `cache-control: no-store`；`dsh-qr` 输出二维码与 1 年有效远程链接正常。
