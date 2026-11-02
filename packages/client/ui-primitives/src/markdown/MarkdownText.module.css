@@ -261,6 +261,14 @@
   min-width: 100px;
 }
 
+.tableScroll tr:nth-child(even) td {
+  background-color: rgba(255, 255, 255, 0.02);
+}
+
+.tableScroll tr:hover td {
+  background-color: rgba(255, 255, 255, 0.04);
+}
+
 .tableScroll th:first-child,
 .tableScroll td:first-child {
   padding-left: 0;

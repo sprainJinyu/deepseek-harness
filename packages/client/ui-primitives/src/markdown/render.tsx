@@ -24,6 +24,8 @@ import type {} from 'mdast-util-math'
 import { normalizeUri } from 'micromark-util-sanitize-uri'
 import type { CodeToolbarLabels } from '../CodeToolbar.tsx'
 import { CodeBlock } from './CodeBlock.tsx'
+import { AlertBlock, type AlertType } from './AlertBlock.tsx'
+import { MermaidBlock } from './MermaidBlock.tsx'
 import { parseFileLink } from './file-link.ts'
 import { renderTexToReact } from './katex.tsx'
 import { LinkIconMedium, classifyLinkPath } from '../LinkIcon.tsx'
@@ -279,14 +281,7 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
     case 'heading':
       return createElement(`h${node.depth}`, { key }, ...renderChildren(node.children, context))
     case 'blockquote':
-      return (
-        <blockquote key={key}>
-          {wrapBlockChildren(
-            renderChildren(node.children, { ...context, inBlockquote: true }).filter(child => child !== null),
-            true,
-          )}
-        </blockquote>
-      )
+      return renderBlockquote(node, key, context)
     case 'thematicBreak':
       return <hr key={key} />
     case 'break':
@@ -372,6 +367,54 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
   }
 }
 
+const ALERT_REGEX = /^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\r?\n|[ \t]+)?/i
+
+function renderBlockquote(node: Md.Blockquote, key: Key, context: MarkdownRenderContext): ReactNode {
+  const firstChild = node.children[0]
+  if (firstChild?.type === 'paragraph' && firstChild.children.length > 0) {
+    const firstInline = firstChild.children[0]
+    if (firstInline?.type === 'text') {
+      const match = ALERT_REGEX.exec(firstInline.value)
+      if (match !== null && match[1] !== undefined) {
+        const type = match[1].toLowerCase() as AlertType
+        const remaining = firstInline.value.slice(match[0].length)
+
+        const nextParagraphChildren = [...firstChild.children]
+        if (remaining.length > 0) {
+          nextParagraphChildren[0] = { ...firstInline, value: remaining }
+        } else {
+          nextParagraphChildren.shift()
+        }
+
+        const nextBlockChildren = [...node.children]
+        if (nextParagraphChildren.length > 0) {
+          nextBlockChildren[0] = { ...firstChild, children: nextParagraphChildren }
+        } else {
+          nextBlockChildren.shift()
+        }
+
+        return (
+          <AlertBlock key={key} type={type}>
+            {wrapBlockChildren(
+              renderChildren(nextBlockChildren, { ...context, inBlockquote: true }).filter(child => child !== null),
+              true,
+            )}
+          </AlertBlock>
+        )
+      }
+    }
+  }
+
+  return (
+    <blockquote key={key}>
+      {wrapBlockChildren(
+        renderChildren(node.children, { ...context, inBlockquote: true }).filter(child => child !== null),
+        true,
+      )}
+    </blockquote>
+  )
+}
+
 function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): ReactNode {
   const language = node.lang ?? undefined
   if (node.value === '') {
@@ -389,6 +432,17 @@ function renderCode(node: Md.Code, key: Key, context: MarkdownRenderContext): Re
     // ```math fences render as display TeX once settled (rehype-katex parity);
     // its text extraction saw the code block's trailing newline.
     return <Fragment key={key}>{renderTexToReact(`${node.value}\n`, true)}</Fragment>
+  }
+  if (lang === 'mermaid') {
+    return (
+      <MermaidBlock
+        key={key}
+        code={`${node.value}\n`}
+        streaming={context.streaming}
+        copyLabel={context.labels.code.copyLabel}
+        copiedLabel={context.labels.code.copiedLabel}
+      />
+    )
   }
   return (
     <CodeBlock

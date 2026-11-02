@@ -1,0 +1,120 @@
+.card {
+  margin: 16px 0;
+  border-radius: var(--dsw-radius-md, 8px);
+  border: 1px solid var(--dsw-alias-border-l2, #334155);
+  background: var(--dsw-alias-bg-layer-1, rgba(15, 23, 42, 0.45));
+  overflow: hidden;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 12px;
+  background: var(--dsw-alias-bg-layer-2, rgba(15, 23, 42, 0.7));
+  border-bottom: 1px solid var(--dsw-alias-border-l3, rgba(255, 255, 255, 0.08));
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary, #94a3b8);
+  user-select: none;
+}
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tab {
+  padding: 3px 8px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.tab:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--dsw-alias-label-primary, #f1f5f9);
+}
+
+.tab[data-active="true"] {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--dsw-alias-label-primary, #f1f5f9);
+  font-weight: 600;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1px solid var(--dsw-alias-border-l3, rgba(255, 255, 255, 0.1));
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.button:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--dsw-alias-label-primary, #f1f5f9);
+}
+
+.viewport {
+  padding: 16px;
+  overflow-x: auto;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 80px;
+  background: var(--dsw-alias-bg-base, transparent);
+}
+
+.viewport svg {
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--dsw-alias-label-tertiary, #64748b);
+  font-size: 13px;
+  padding: 24px;
+}
+
+.errorBanner {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 14px;
+  background: rgba(239, 68, 68, 0.1);
+  border-bottom: 1px solid rgba(239, 68, 68, 0.2);
+  color: #ef4444;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.rawCode {
+  margin: 0;
+  padding: 14px 16px;
+  overflow-x: auto;
+  font: var(--dsw-font-markdown-code, monospace);
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary, inherit);
+  background: transparent;
+}
