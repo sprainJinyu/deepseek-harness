@@ -1366,11 +1366,12 @@ describe('workspace browser rows', () => {
     }
     render(<SessionNodeItem node={node} currentId={undefined} now={0} onOpen={onOpen}
       onRenameRequest={onRenameRequest} onRenameCommit={onRenameCommit} t={t} />)
-    fireEvent.doubleClick(screen.getByText('Named'))
+    realDoubleClick(screen.getByText('Named'))
     expect(onRenameRequest).not.toHaveBeenCalled()
     const input = screen.getByRole('textbox') as HTMLInputElement
     expect(input.value).toBe('Named')
     // Pointer events stay in the field: editing never opens the row.
+    onOpen.mockClear()
     fireEvent.click(input)
     expect(onOpen).not.toHaveBeenCalled()
     fireEvent.change(input, { target: { value: '  Renamed ' } })
@@ -1379,22 +1380,22 @@ describe('workspace browser rows', () => {
     expect(screen.queryByRole('textbox')).toBeNull()
 
     // Escape closes without committing.
-    fireEvent.doubleClick(screen.getByText('Named'))
+    realDoubleClick(screen.getByText('Named'))
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(onRenameCommit).toHaveBeenCalledOnce()
 
     // Blur commits the draft.
-    fireEvent.doubleClick(screen.getByText('Named'))
+    realDoubleClick(screen.getByText('Named'))
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Blurred' } })
     fireEvent.blur(screen.getByRole('textbox'))
     await waitFor(() => { expect(onRenameCommit).toHaveBeenCalledTimes(2) })
     expect(onRenameCommit).toHaveBeenLastCalledWith(node.id, 'Blurred')
 
     // An unchanged or empty title closes without a call.
-    fireEvent.doubleClick(screen.getByText('Named'))
+    realDoubleClick(screen.getByText('Named'))
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
-    fireEvent.doubleClick(screen.getByText('Named'))
+    realDoubleClick(screen.getByText('Named'))
     fireEvent.change(screen.getByRole('textbox'), { target: { value: '   ' } })
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
     await act(async () => { await Promise.resolve() })
@@ -1402,7 +1403,7 @@ describe('workspace browser rows', () => {
 
     // A rejected commit reopens the editor with the draft kept.
     onRenameCommit.mockRejectedValueOnce(new Error('host rejected'))
-    fireEvent.doubleClick(screen.getByText('Named'))
+    realDoubleClick(screen.getByText('Named'))
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Nope' } })
     fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
     await waitFor(() => { expect(onRenameCommit).toHaveBeenCalledTimes(3) })
