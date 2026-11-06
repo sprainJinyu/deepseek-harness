@@ -2,7 +2,8 @@
  * The rename action: a `sidebar.workspaces.session.menu.item` row that raises
  * the rename request, and the `shell.overlay` dialog entry that answers it.
  * The dialog lives outside the row menu because the row unmounts with the
- * menu; the browser raises the same request from a title double-click.
+ * menu. LOCAL PATCH 2026-11-03: a title double-click now renames inline in
+ * the row; it still raises this dialog only when no commit hop is wired.
  */
 import { useRef, useState } from 'react'
 import { Button, IconEditOutlineRegular, MenuItemButton, Modal } from '@deepseek-ai/dsh-client-ui-primitives'

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ComponentProps } from 'react'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -1094,6 +1094,64 @@ describe('workspace browser rows', () => {
       onOpen={onOpen} onRenameRequest={onRenameRequest} t={t} />)
     fireEvent.doubleClick(screen.getByText('新会话'))
     expect(onRenameRequest).toHaveBeenCalledOnce()
+  })
+
+  it('renames inline from a title double-click when the commit hop is wired', async () => {
+    // LOCAL PATCH 2026-11-03: with the commit hop, the double-click edits in
+    // place; the dialog request stays unused.
+    const onRenameRequest = vi.fn()
+    const onRenameCommit = vi.fn(async () => {})
+    const onOpen = vi.fn()
+    const node: SessionNode = {
+      id: sid('s1'), title: 'Named', blank: false, running: false,
+      runningSubagentCount: 0, completed: false, updatedAt: 0, pinned: false, archived: false,
+    }
+    render(<SessionNodeItem node={node} currentId={undefined} now={0} onOpen={onOpen}
+      onRenameRequest={onRenameRequest} onRenameCommit={onRenameCommit} t={t} />)
+    fireEvent.doubleClick(screen.getByText('Named'))
+    expect(onRenameRequest).not.toHaveBeenCalled()
+    const input = screen.getByRole('textbox') as HTMLInputElement
+    expect(input.value).toBe('Named')
+    // Pointer events stay in the field: editing never opens the row.
+    fireEvent.click(input)
+    expect(onOpen).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: '  Renamed ' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await waitFor(() => { expect(onRenameCommit).toHaveBeenCalledWith(node.id, 'Renamed') })
+    expect(screen.queryByRole('textbox')).toBeNull()
+
+    // Escape closes without committing.
+    fireEvent.doubleClick(screen.getByText('Named'))
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape' })
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(onRenameCommit).toHaveBeenCalledOnce()
+
+    // Blur commits the draft.
+    fireEvent.doubleClick(screen.getByText('Named'))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Blurred' } })
+    fireEvent.blur(screen.getByRole('textbox'))
+    await waitFor(() => { expect(onRenameCommit).toHaveBeenCalledTimes(2) })
+    expect(onRenameCommit).toHaveBeenLastCalledWith(node.id, 'Blurred')
+
+    // An unchanged or empty title closes without a call.
+    fireEvent.doubleClick(screen.getByText('Named'))
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+    fireEvent.doubleClick(screen.getByText('Named'))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '   ' } })
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+    await act(async () => { await Promise.resolve() })
+    expect(onRenameCommit).toHaveBeenCalledTimes(2)
+
+    // A rejected commit reopens the editor with the draft kept.
+    onRenameCommit.mockRejectedValueOnce(new Error('host rejected'))
+    fireEvent.doubleClick(screen.getByText('Named'))
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Nope' } })
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Enter' })
+    await waitFor(() => { expect(onRenameCommit).toHaveBeenCalledTimes(3) })
+    await waitFor(() => {
+      const again = screen.queryByRole('textbox') as HTMLInputElement | null
+      expect(again?.value).toBe('Nope')
+    })
   })
 
   it('flags an archived content-search result', () => {

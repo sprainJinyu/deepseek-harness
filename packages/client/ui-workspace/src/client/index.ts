@@ -269,6 +269,9 @@ export function apply(ctx: Context): void {
     searchSessions,
     searchResultLimit: sessions.searchResultLimit,
     requestSessionRename,
+    // LOCAL PATCH 2026-11-03: the inline row-rename commit hop (shared with
+    // the dialog); rows double-click-edit in place instead of opening it.
+    renameSession,
     notifyArchivedNotOpenable: () => { notify({ kind: 'archivedNotOpenable' }) },
     renameWorkspace: async (workspaceId, title) => { await workspaces.rename(workspaceId, title) },
     deleteWorkspace: async (workspaceId) => { await workspaces.delete(workspaceId) },

@@ -534,6 +534,8 @@ export function SearchResultItem({ result, currentId, onOpen, onUnarchive, t }: 
  * @param props.now - epoch ms for relative-time formatting.
  * @param props.onOpen - open a session by id.
  * @param props.onRenameRequest - open the rename dialog from a title double-click (id + current title).
+ * @param props.onRenameCommit - LOCAL PATCH 2026-11-03: inline-rename commit hop; with it a title double-click
+ * edits in place instead of opening the dialog.
  * @param props.renderSlot - child-seat renderer for the row's action lists
  * (`sidebar.workspaces.session.menu.item` / `sidebar.workspaces.session.row.action`),
  * its leading decoration, and its hover-card section.
@@ -543,7 +545,7 @@ export function SearchResultItem({ result, currentId, onOpen, onUnarchive, t }: 
  * @returns the session row.
  */
 export function SessionNodeItem({
-  node, currentId, now, onOpen, onRenameRequest, renderSlot, onReveal, drag, t,
+  node, currentId, now, onOpen, onRenameRequest, onRenameCommit, renderSlot, onReveal, drag, t,
 }: {
   node: SessionNode
   currentId: string | undefined
@@ -551,6 +553,8 @@ export function SessionNodeItem({
   onOpen: (id: SessionNode['id']) => void
   /** Open the rename dialog from a title double-click (id + current title). */
   onRenameRequest: (id: SessionNode['id'], currentTitle: string) => void
+  /** Commit an inline rename raised by a title double-click; without it the double-click falls back to the dialog request. */
+  onRenameCommit?: ((id: SessionNode['id'], title: string) => Promise<void>) | undefined
   /** Scroll this row into view after search navigation, then acknowledge it. */
   onReveal?: (() => void) | undefined
   /** Present on reorderable-list rows so every row can remain a drop target. */
@@ -578,9 +582,29 @@ export function SessionNodeItem({
   const rowRef = useRef<HTMLDivElement>(null)
   const titleRef = useRef<HTMLSpanElement>(null)
   const marquee = useTitleMarquee(titleRef)
+  // LOCAL PATCH 2026-11-03: inline rename. A title double-click swaps the
+  // cell for an input in place (no dialog); Enter or blur commits, Escape
+  // closes, an empty/unchanged draft just closes. The IME guard matches the
+  // dialog: Enter during composition commits the candidate, not the rename.
+  const [renameDraft, setRenameDraft] = useState<string | null>(null)
+  const renaming = renameDraft !== null
+  const renameInputRef = useRef<HTMLInputElement>(null)
+  const composingRef = useRef(false)
+  useEffect(() => {
+    if (!renaming) return
+    renameInputRef.current?.focus()
+    renameInputRef.current?.select()
+  }, [renaming])
+  const commitRename = () => {
+    if (renameDraft === null || onRenameCommit === undefined) return
+    const trimmed = renameDraft.trim()
+    setRenameDraft(null)
+    if (trimmed === '' || trimmed === row.title) return
+    onRenameCommit(node.id, trimmed).catch(() => { setRenameDraft(trimmed) })
+  }
   useEffect(() => {
     if (onReveal === undefined) return
-    rowRef.current?.scrollIntoView({ block: 'nearest' })
+    rowRef.current?.scrollIntoView({ block: 'center', inline: 'nearest' })
     onReveal()
   }, [onReveal])
   // Figma session cell: pad 8, status slot 16, then a 4px title gap.
@@ -599,7 +623,7 @@ export function SessionNodeItem({
       onClick={() => { onOpen(node.id) }}
       onPointerEnter={marquee.enter}
       onPointerLeave={marquee.leave}
-      draggable={draggable}
+      draggable={draggable && !renaming}
       onDragStart={!draggable
         ? undefined
         : (e) => {
@@ -634,15 +658,53 @@ export function SessionNodeItem({
           ? <SessionStatusDots statuses={statuses} />
           : renderSlot('sidebar.session.row.leading', { sessionId: node.id }))}
       </span>
-      <span
-        ref={titleRef}
-        className={css.title}
-        onDoubleClick={row.blank
-          ? undefined
-          : (e) => { e.stopPropagation(); onRenameRequest(node.id, row.title) }}
-      >
-        {title}
-      </span>
+      {renameDraft === null
+        ? (
+          <span
+            ref={titleRef}
+            className={css.title}
+            onDoubleClick={row.blank
+              ? undefined
+              : (e) => {
+                e.stopPropagation()
+                // With the commit hop available, double-click edits in place;
+                // otherwise it raises the browser-owned dialog as before.
+                if (onRenameCommit === undefined) {
+                  onRenameRequest(node.id, row.title)
+                  return
+                }
+                setRenameDraft(row.title)
+              }}
+          >
+            {title}
+          </span>
+        )
+        : (
+          <input
+            ref={renameInputRef}
+            className={clsx(css.title, css.renameInput, css.titleInput)}
+            type="text"
+            value={renameDraft}
+            aria-label={t('rename')}
+            onClick={(e) => { e.stopPropagation() }}
+            onDoubleClick={(e) => { e.stopPropagation() }}
+            onPointerDown={(e) => { e.stopPropagation() }}
+            onChange={(e) => { setRenameDraft(e.target.value) }}
+            onBlur={commitRename}
+            onCompositionStart={() => { composingRef.current = true }}
+            onCompositionEnd={() => { composingRef.current = false }}
+            onKeyDown={(e) => {
+              e.stopPropagation()
+              if (e.key === 'Enter' && !composingRef.current) {
+                e.preventDefault()
+                commitRename()
+              } else if (e.key === 'Escape') {
+                e.preventDefault()
+                setRenameDraft(null)
+              }
+            }}
+          />
+        )}
       {/* A blank New Session row is a provisional placeholder: nothing has
           happened in it yet, so a "now" timestamp and the row verbs
           (rename/fork/archive) would all act on content that does not

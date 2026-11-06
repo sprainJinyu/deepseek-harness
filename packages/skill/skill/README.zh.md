@@ -5,7 +5,7 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-skill
 
-[English](README.md) | 中文
+[English](node_modules/@deepseek-ai/dsh-util-values/README.md) | 中文
 
 ## 概述
 

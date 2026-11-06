@@ -475,6 +475,11 @@ export interface ConversationSessionHeaderInjected {
   open: (sessionId: SessionId) => void
   /** Select and activate one registered Conversation View. */
   selectView: (view: string) => void
+  /**
+   * LOCAL PATCH: commit a new durable title for the current Session. Absent in
+   * fixtures that only render the header; double-click then does nothing.
+   */
+  renameSession?: (sessionId: SessionId, title: string) => Promise<void>
 }
 
 /** Owner share of the resident composer bar. */

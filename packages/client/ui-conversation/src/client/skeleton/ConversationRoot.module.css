@@ -154,6 +154,15 @@ button.crumb:hover {
   cursor: default;
 }
 
+.crumbRename {
+  max-width: 360px;
+  min-width: 140px;
+  cursor: text;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  background: var(--dsw-alias-button-elevated-fill);
+  color: var(--dsw-alias-label-primary);
+}
+
 .headerActions {
   display: flex;
   flex: none;

@@ -183,6 +183,12 @@
   outline: none;
 }
 
+/* LOCAL PATCH 2026-11-03: the inline Session-rename editor (used with .title
+   and .renameInput) stretches across the title cell like a field. */
+.titleInput {
+  flex: 1;
+}
+
 /* Hovering a session row marquees a title wider than its cell: Rows.tsx crawls
    it at a constant speed to its far edge while the pointer rests on the row,
    holds it there, and returns it to the start in one step when the pointer

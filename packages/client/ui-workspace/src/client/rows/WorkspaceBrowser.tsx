@@ -42,6 +42,57 @@ import { FLAT_SESSION_ORDER_KEY, type SessionGroupBy } from '../stores.ts'
 import { WorkspacePickFlow } from '../WorkspacePicker.tsx'
 import css from './WorkspaceBrowser.module.css'
 
+/** Nested workspace rows for the jump menu, in sidebar order and depth. */
+function jumpTree(
+  workspaces: readonly { workspaceId: WorkspaceId; title: string; path: string }[],
+  query: string,
+): { workspaceId: WorkspaceId; title: string; depth: number }[] {
+  const q = query.trim().toLowerCase()
+  const paths = workspaces.map(item => item.path)
+  const children = new Map<string, typeof workspaces[number][]>()
+  const roots: typeof workspaces[number][] = []
+  for (const workspace of workspaces) {
+    const parent = owningParentFolder(workspace.path, paths)
+    if (parent === undefined) roots.push(workspace)
+    else {
+      const list = children.get(parent) ?? []
+      list.push(workspace)
+      children.set(parent, list)
+    }
+  }
+  const visible = (workspace: typeof workspaces[number]): boolean => {
+    if (q === '') return true
+    if (workspace.title.toLowerCase().includes(q)) return true
+    return (children.get(workspace.path) ?? []).some(visible)
+  }
+  const rows: { workspaceId: WorkspaceId; title: string; depth: number }[] = []
+  const walk = (nodes: readonly typeof workspaces[number][], depth: number): void => {
+    for (const node of nodes) {
+      if (!visible(node)) continue
+      rows.push({ workspaceId: node.workspaceId, title: node.title, depth })
+      walk(children.get(node.path) ?? [], depth + 1)
+    }
+  }
+  walk(roots, 0)
+  return rows
+}
+
+/** Crosshair used by the "show current session" header button. */
+function LocateCurrentIcon({ size }: { size: number }) {
+  return (
+    <svg viewBox="0 0 24 24" width={size} height={size} aria-hidden="true" style={{ display: 'block' }}>
+      <circle cx="12" cy="12" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      <path
+        d="M12 2.75v3.1M12 18.15v3.1M2.75 12h3.1M18.15 12h3.1"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
 /**
  * Column slide length (--ds-transition-duration-slow): rail-search focus waits it out —
  * focus() forces a synchronous layout and would jank the slide.
@@ -291,6 +342,8 @@ type SessionTreeProps = Pick<
   onDeleteRequest: (workspaceId: WorkspaceId, currentTitle: string) => void
   /** Open the rename dialog from a row title double-click. */
   onSessionRenameRequest: (sessionId: SessionNode['id'], currentTitle: string) => void
+  /** LOCAL PATCH 2026-11-03: commit an inline rename from a row title double-click; without it the double-click opens the dialog. */
+  onSessionRenameCommit?: ((sessionId: SessionNode['id'], title: string) => Promise<void>) | undefined
   /** One Session chosen from search that must be exposed and scrolled into view. */
   revealSessionId?: SessionId | undefined
   /** Acknowledge that the chosen Session row has been revealed. */
@@ -318,7 +371,7 @@ function SessionTree({
   list, useSessionStatus, startSession, open, workspaces, ungroupedSessionIds,
   rowState, onLeaveArchivedOnly,
   workspaceReady, animationResetKey, usePanelInfo,
-  onRenameRequest, onDeleteRequest, onSessionRenameRequest,
+  onRenameRequest, onDeleteRequest, onSessionRenameRequest, onSessionRenameCommit,
   renderSlot,
   insertWorkspaceBefore,
   nestWorkspaces, groupExpansion, setGroupExpanded,
@@ -628,6 +681,7 @@ function SessionTree({
               now={now}
               onOpen={open}
               onRenameRequest={onSessionRenameRequest}
+              onRenameCommit={onSessionRenameCommit}
               renderSlot={renderSlot}
               onReveal={node.id === revealSessionId && group.key === revealGroup
                 ? () => { onSessionRevealed(node.id) }
@@ -688,6 +742,7 @@ function SessionTree({
 /** The flat "In one list" body: every session is one draggable top-level row. */
 function FlatList({
   list, sessionIds, rowState, onLeaveArchivedOnly, useSessionStatus, open, onSessionRenameRequest,
+  onSessionRenameCommit,
   usePanelInfo, setSessionOrder, workspaceReady, animationResetKey,
   revealSessionId, onSessionRevealed, renderSlot, t,
 }: Pick<
@@ -695,6 +750,7 @@ function FlatList({
   | 'useSessionStatus'
   | 'open'
   | 'onSessionRenameRequest'
+  | 'onSessionRenameCommit'
   | 'renderSlot'
   | 'usePanelInfo'
   | 'setSessionOrder'
@@ -753,6 +809,7 @@ function FlatList({
               now={now}
               onOpen={open}
               onRenameRequest={onSessionRenameRequest}
+              onRenameCommit={onSessionRenameCommit}
               renderSlot={renderSlot}
               onReveal={node.id === revealSessionId
                 ? () => { onSessionRevealed(node.id) }
@@ -905,6 +962,7 @@ export function WorkspaceBrowser({
   startSession,
   open,
   requestSessionRename,
+  renameSession,
   notifyArchivedNotOpenable,
   renameWorkspace,
   deleteWorkspace,
@@ -1073,6 +1131,8 @@ export function WorkspaceBrowser({
   const [query, setQuery] = useState('')
   const [searchExpanded, setSearchExpanded] = useState(false)
   const [revealSessionId, setRevealSessionId] = useState<SessionId | undefined>(undefined)
+  const [jumpOpen, setJumpOpen] = useState(false)
+  const [jumpQuery, setJumpQuery] = useState('')
   const normalizedQuery = sanitizeSearchQuery(query).trim()
   const [remoteSearch, setRemoteSearch] = useState<RemoteSearchState>({
     query: '',
@@ -1330,6 +1390,100 @@ export function WorkspaceBrowser({
         )}
         <div className={clsx(css.headerActions, wide && searchExpanded && css.headerActionsHidden)}>
           {wide && (
+            <Tooltip label={t('session.locate')} side="bottom" delayMs={500}>
+              <button
+                type="button"
+                className={css.iconButton}
+                aria-label={t('session.locate')}
+                disabled={mainSessionId === undefined}
+                onClick={() => {
+                  if (mainSessionId === undefined) return
+                  // Leave search so the tree (not the result list) is what scrolls.
+                  if (normalizedQuery !== '') {
+                    setQuery('')
+                    setSearchExpanded(false)
+                  }
+                  const id = mainSessionId
+                  // Clearing first lets a second click re-arm the same id; the
+                  // row's reveal effect only runs when `onReveal` appears.
+                  setRevealSessionId(undefined)
+                  window.requestAnimationFrame(() => { setRevealSessionId(id) })
+                }}
+              >
+                <LocateCurrentIcon size={16} />
+              </button>
+            </Tooltip>
+          )}
+          {wide && groupBy !== 'flat' && (
+            <Menu
+              open={jumpOpen}
+              portal
+              onClose={() => { setJumpOpen(false) }}
+              anchor={(
+                <Tooltip label={t('workspace.jump')} side="bottom" delayMs={500}>
+                  <button
+                    type="button"
+                    className={css.iconButton}
+                    aria-label={t('workspace.jump')}
+                    aria-expanded={jumpOpen}
+                    onClick={() => {
+                      setJumpQuery('')
+                      setJumpOpen(open => !open)
+                    }}
+                  >
+                    <IconFolderCloseRegular size={16} />
+                  </button>
+                </Tooltip>
+              )}
+            >
+              <div className={css.jumpPanel}>
+                <input
+                  className={css.jumpInput}
+                  type="text"
+                  autoFocus
+                  placeholder={t('workspace.jump.placeholder')}
+                  aria-label={t('workspace.jump')}
+                  value={jumpQuery}
+                  onChange={(e) => { setJumpQuery(e.target.value) }}
+                  onKeyDown={(e) => { e.stopPropagation() }}
+                />
+                <div className={css.jumpList}>
+                  {jumpTree(workspaces, jumpQuery).map(workspace => (
+                    <button
+                      key={workspace.workspaceId}
+                      type="button"
+                      className={css.jumpItem}
+                      style={{ '--dsh-jump-depth': String(workspace.depth) } as CSSProperties}
+                      onClick={() => {
+                        const paths = workspaces.map(item => item.path)
+                        const keysByPath = new Map(workspaces.map(item => [item.path, item.workspaceId]))
+                        const seen = new Set<string>()
+                        let cursor: WorkspaceId | undefined = workspace.workspaceId
+                        while (cursor !== undefined && !seen.has(cursor)) {
+                          seen.add(cursor)
+                          actions.setGroupExpanded(cursor, true)
+                          const owner = workspaces.find(item => item.workspaceId === cursor)
+                          const parentPath = owner === undefined ? undefined : owningParentFolder(owner.path, paths)
+                          cursor = parentPath === undefined ? undefined : keysByPath.get(parentPath)
+                        }
+                        const target = workspace.workspaceId
+                        setJumpOpen(false)
+                        window.requestAnimationFrame(() => {
+                          window.requestAnimationFrame(() => {
+                            document.querySelector(`[data-row-key="workspace:${CSS.escape(target)}"]`)
+                              ?.scrollIntoView({ block: 'center', inline: 'nearest' })
+                          })
+                        })
+                      }}
+                    >
+                      {workspace.title}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </Menu>
+          )}
+          {wide && (
             <ViewOptionsMenu
               groupBy={groupBy}
               orderBy={orderBy}
@@ -1430,6 +1584,7 @@ export function WorkspaceBrowser({
                 useSessionStatus={useSessionStatus}
                 open={guardedOpen}
                 onSessionRenameRequest={requestSessionRename}
+                onSessionRenameCommit={renameSession}
                 renderSlot={renderSlot}
                 setSessionOrder={saveSessionOrder}
                 revealSessionId={revealSessionId}
@@ -1444,6 +1599,7 @@ export function WorkspaceBrowser({
                 shortcuts={shortcuts}
                 useSessionStatus={useSessionStatus}
                 onSessionRenameRequest={requestSessionRename}
+                onSessionRenameCommit={renameSession}
                 renderSlot={renderSlot}
                 workspaces={orderedWorkspaces}
                 ungroupedSessionIds={orderedUngroupedSessionIds}

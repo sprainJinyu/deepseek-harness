@@ -1,331 +1,134 @@
-# LOCAL_LEDGER — 本机 dsh（DeepSeek Harness）魔改 / 构建 / 排障台账
+# LOCAL_LEDGER — 本机 dsh 运维与改动索引
 
-> 目的：会话丢失后无需重新分析。所有本地修改、构建配方、已知坑、上游线索、未决问题以此为准。
-> 维护规则：每次本地改动/构建/排障结论产生时**追加一行或一节**，不要重写历史。
+> 短条目留在原地，长内容按主题抽出去。
+> 每次本地改动、构建或排障有结论时，按日期追加。明细已有同主题文档时续写，并在这里留一条摘要和链接。
 
----
+## 1. 本机入口
 
-## 1. 运行拓扑（事实源）
+- 源码与 CLI：本仓库是个人 fork，入口为 `/opt/homebrew/bin/dsh`，由 mise 的 Node 22 运行。
+- Web：launchd `com.deepseek.dsh-web`，配置在 `~/Library/LaunchAgents/com.deepseek.dsh-web.plist`，入口 `~/.local/bin/dsh-web-service`，本地端口 3080。
+- 桌面：`/Applications/DeepSeek Harness.app`，原生 WKWebView 加载本机 Web 服务。
+- 日志与会话：`~/logs/dsh/dsh-web.log`、`~/.dsh/sessions/`。会话格式的历史更正见 [v4 活动检查](local-ledger/service-incidents.md#oct26-followup)。
+- [运行拓扑与配置位置](local-ledger/runtime-and-build.md#runtime) · [构建与重启](local-ledger/runtime-and-build.md#build) · [观测与排障](local-ledger/runtime-and-build.md#diagnostics) · [上游讨论](local-ledger/runtime-and-build.md#upstream)
 
-- 源码（个人 fork）：`/Users/zjy/Developer/personal/deepseek-harness`
-  - `origin` = `git@github.com:sprainJinyu/deepseek-harness.git`；`upstream` = `deepseek-ai/deepseek-harness`
-- 入口：`/opt/homebrew/bin/dsh` → `mise exec node@22 -- node .../apps/cli/lib/bin.js`
-- 守护：launchd `com.deepseek.dsh-web`（`~/Library/LaunchAgents/com.deepseek.dsh-web.plist`，KeepAlive）
-  → `/Users/zjy/.local/bin/dsh-web-service` → `dsh web --port 3080 --no-open`
-  - 日志：`/Users/zjy/logs/dsh/dsh-web.log`（stdout/stderr；**`ctx.logger.info` 不落这里，`console.*` 才落**）
-  - 认证 token：日志里 `dsh web: http://127.0.0.1:3080/?token=...` 每次启动一行
-- 桌面端 = **自研薄壳** `/Applications/DeepSeek Harness.app`（552KB：原生 WKWebView + `Resources/launcher.sh`，零前端代码）
-  - 加载 `http://127.0.0.1:3080`；Webkit 数据在 `~/Library/{WebKit,Caches}/com.deepseek.harness.app/`
-  - **WKWebView 点 button 不聚焦**（与 Chromium 的关键平台差异，见 #6997 类缺陷）
-- 客户端模块服务方式：index.html（no-store）内嵌 `__DSH_BOOT__` manifest，插件按 `/plugins/??<pkg>/client.js&rev=<内容哈希>` 加载；模块 `immutable, max-age=1y`，**靠 rev 击穿缓存**
-- 会话存储：`~/.dsh/sessions/<workspace>/<session-id>/session.v3.jsonl.zstd` + `session.lock`（flock 写租约）；投影缓存 `~/.dsh/storages/session_projcache/`
+## 2. 待核事项
 
-## 2. 本地修改台账
+以下为原账本留下的待核项。状态以对应明细和后续记录为准。
+
+- `dsh-root` 构建缺失类型入口，以及 dock 分支的 WIP 类型错误，见 [构建已知坑](local-ledger/runtime-and-build.md#build)。
+- 9 月的载入历史卡顿与流截断排查，见 [会话排查与后续问题](local-ledger/service-incidents.md#sep24-session-diagnostics)。
+
+## 3. 变更记录
+
+以下记录保留当时的验证与生效状态。
+
+- 2026-11-06 · Threadflow 编码 hold 调度修复：每次 dispatch 按 codingReady 清除两种旧能力 hold，其他 hold 保留；启动恢复清除旧 hold 时暂停相关待执行线程，避免更新即启动业务。100 项 Node 测试通过，插件重新启用 applied。取消发布线程 1ac3d468 的原编码工单 1123ef1c 已无 hold、仍 pending，无 activeAttempt；由用户在看板恢复触发，未代为执行业务。
+
+- 2026-11-06 · Threadflow 实现审查修复（build=0.2.5-review-fix）：新增 `coding-state.js`（提案摘要、审批卡绑定、编码操作预占）。P1-1 审批准改为 `coding-scope:<id>:<digest>` 绑定不可变提案，过期拒绝；P1-2 编码完成加 `validateCompletion` 门禁（已批准范围+成功验证回执+scopeId+当前哈希一致），`replace` 清除旧回执，`codingOperation` 持久化 started/finished/unknown 预占阻止未知操作完成；P2-5 `secure()` 预设切换时清除旧 restrict 重挂编码工具；P2-7 `verify` 同步 reserve 消除并行窗口，`replace` 用 release() 代替裸 busy.delete。109 项 Node 测试通过，插件重装 applied。未触发业务工单，取消发布线程仍等待用户看板恢复。待讨论项：P1-4 反馈投递时机、P2-6 跨工单证据引用方式、README 文案、生产预设与图片证据能力。详见[实现审查](../wiki-note/dsh-superagent/方案设计/实现审查-2026-11-06.md)。
+
+- 2026-11-06 · Threadflow 信息门禁与反馈投递（build=0.2.6-gate-feedback）：①3.1 信息门禁：测试排障工单 submit 时宿主硬校验 project/branch/deploymentEnv（featureEnv 可选），缺任一字段自动转 ask，不拆单；PERSONA 同步要求模型先从线程信息提取这些字段。②P1-4 反馈投递：工单 running 时收到反馈，直接 followup 到 worker 会话，消息标注"不视为新授权"，Worker 自行判断在不在范围内，超范围交还 returned 触发重新评估。③图片附件：`engine.read` 显式返回 `attachments`（URL 列表），授权中提示"线索包含图片附件时结合图片内容判断"。④第 7 步编码后机械步骤方案已出（[编码后机械步骤实现方案](../wiki-note/dsh-superagent/方案设计/编码后机械步骤实现方案.md)），待 Gemini 实现。112 项 Node 测试通过，插件重装 applied，build=0.2.6-gate-feedback 已验证。未触发业务工单。
+
+- 2026-11-06 · Threadflow 按流程设计只读审查：98 项 Node 与 18 项 Python 测试通过；另以纯内存状态复现审批文本/真实范围不绑定、编码未经验证可完成、repair hold 阻塞派发、普通反馈未投递原工单。还发现原会话预设切换、跨单证据读取及验证预占缺口。未改插件、未重启、未运行真实业务。详见[实现审查](../wiki-note/dsh-superagent/方案设计/实现审查-2026-11-06.md)。
+
+- 2026-11-06 · Threadflow build=0.2.4-coding-worker 已安装（application=applied）。编码工单走独立预设：核对工程、分支和完整路径，看板批准精确范围后才改文件并做 IDEA 编译或已有测试，再四行回写。既有唯一标识编码工单 52aa8902 已接续执行，会话 9781ed87；分析工单保持完成，未新开单，主会话未改 member-ai-center。文件适配器不是强 OS 沙箱。
+
+### 2026-09
 
 | 日期 | 位置 | 内容 | 上游关联 | 状态 |
 |---|---|---|---|---|
 | 09-22 | commit `f7d4c26ee0`（dock 分支） | ModelSelect：组件内 mousedown 引起的 null 失焦不关菜单（`downInsideRef`）+ 2 条回归测试 | #6997 #7442 #7302 #7002 | 已提交、已验证（桌面+Chrome） |
 | 09-22 | commit `9fc1678c25`（dock 分支） | frontend-static：index/HTML 响应 `cache-control: no-store` | （独立缺陷，上游未见同款报告） | 已提交、已验证 header |
-| 09-22 | 分支 `fix/webkit-blur-index-cache`（已推 origin） | 上述两 commit 的 cherry-pick（`8fa1446b2e`/`a0f0eab97f`），基于 upstream 0.1.7-alpha.1 | 供上游 PR | **PR 未建**（见 §4-h）；worktree 内 21/21 测试绿 |
+| 09-22 | 分支 `fix/webkit-blur-index-cache`（已推 origin） | 上述两 commit 的 cherry-pick（`8fa1446b2e`/`a0f0eab97f`），基于 upstream 0.1.7-alpha.1 | 供上游 PR | **PR 未建**（见 [PR 排障记录](local-ledger/runtime-and-build.md#diagnostics)）；worktree 内 21/21 测试绿 |
 | 09-22 | #6997 回帖 | 中文回帖：复现证据+根因+方案+回归测试+分支引用 | comment `#discussioncomment-18552786` | 已发布 |
 | 09-24 | **未提交** `packages/session/session-persistence-jsonl/src/index.ts` | `ZSTD_DECODE_YIELD_INTERVAL_MS` 500→10 | #6978（社区基准：最大阻塞 ~700ms→~170ms） | 已进 lib，**待守护重启生效**（idle watcher） |
 | 09-24 | **未提交** `packages/api/session-controller/src/client/sessions/session.ts` | `doOpen` 加 30s 天花板自愈 resync + finally 无条件 markDirty | #7527（generation 变化时 openState 永久 loading） | 已进 client lib，**待重启生效** |
 
 > 提交约定：commit message 末尾 `Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>`
 
-## 3. 构建配方（可复用，按序执行）
+- 2026-09-24 · 会话解码让出与载入历史自愈补丁构建。[明细](local-ledger/service-incidents.md#sep24-session-fixes)
+- 2026-09-24 · Web 启动时插件激活失败。[明细](local-ledger/service-incidents.md#sep24-web-boot)
 
-日常全量（主工作区=日常分支时）：
+### 2026-10
 
-```bash
-cd /Users/zjy/Developer/personal/deepseek-harness && mise exec node@22 -- pnpm run build:lib:host
-```
+- 2026-10-08 · 升级至 v0.2.1-alpha.1。[明细](local-ledger/upgrades.md#alpha-1)
+- 2026-10-10 · 移动端远程访问与免密改造。[明细](local-ledger/runtime-and-build.md#mobile-access)
+- 2026-10-13 · 升级至 v0.2.1-alpha.2。[明细](local-ledger/upgrades.md#alpha-2)
+- 2026-10-14 · 升级残留修复与健康检查。[明细](local-ledger/upgrades.md#oct14-cleanup)
+- 2026-10-14 · 升级残留复核收尾。[明细](local-ledger/upgrades.md#oct14-review)
+- 2026-10-19 · 升级至 v0.2.1-rc.2。[明细](local-ledger/upgrades.md#rc-2)
+- 2026-10-19 · 历史委派插件安装与踩坑。[明细](local-ledger/dev-playbook-integration.md#ops-dispatch)
+- 2026-10-24 · 升级至 v0.2.1-rc.3。[明细](local-ledger/upgrades.md#rc-3)
+- 2026-10-26 · 后台无响应，采样后重启恢复。[明细](local-ledger/service-incidents.md#oct26-hang)
+- 2026-10-26 · 补查中断会话并更正 v4 活动检查。[明细](local-ledger/service-incidents.md#oct26-followup)
+- 2026-10-28 · 委派入口收敛并验证主力实例切换。[明细](local-ledger/dev-playbook-integration.md#dispatch-consolidation)
+- 2026-10-28 · 源码 502 与重复排查复盘。[明细](local-ledger/dev-playbook-integration.md#sourcegraph-502)
+- 2026-10-28 · 生产／测试场景工作区调研
+  - 本机 skill-filesystem 以最近 .git 为项目根，缺 Git 时使用 cwd；普通仓库子目录不会自动隔离根技能。用户希望同时支持 DSH、Codex、反重力，当前建议同级场景工作目录，公共场景定义与工具仍维护在 dev-playbook。
+  - ops-dispatch 的 inWorkbench 目前只匹配 dev-playbook 及子目录；若后续创建同级场景，须明确登记范围或验证公共规则加载，不能假定已继承委派提示／旧专员检查。此次仅调研记录，未改 profile、插件代码、主力进程或模型配置。
+  - 方案与待验收项：dev-playbook/ops/07-架构与知识/场景工作区方案.md。
+- 2026-10-28 · 场景日志 Skill 接入，真实 profile 零模型验证。[明细](local-ledger/dev-playbook-integration.md#scene-logs)
+- 2026-10-29 · 角色原生 Skill 发现适配，当时主力待启用。[明细](local-ledger/dev-playbook-integration.md#role-skills)
+- 2026-10-29 · fee2c9c0完整会话复盘，未改运行态
+  - 核对至seq796：60分05秒、106模型步骤、118工具调用；关键偏差是把报错当库内事实、实际定义带128前缀仍沿删索引绕过、工具返回字段／SQL错误误读、已读IDEA优先及test包含编译规则仍走重复Maven验证。新查库短规则已在seq361的system/message出现，说明后续绕行不能全部归于旧上下文。未接管原任务、未重启主力或回滚业务提交；完整证据与针对性建议见dev-playbook/ops/07-架构与知识/案例复盘/2026-10-29-DSH数据库归属不明仍试查.md#全程补查不直接的步骤及交付问题。
+- 2026-10-29 · 分析场景重复编译与退出码复核。[明细](local-ledger/dev-playbook-integration.md#compile-review)
 
-```bash
-cd /Users/zjy/Developer/personal/deepseek-harness && mise exec node@22 -- pnpm run build:lib:client
-```
+### 2026-11
 
-重启守护使 host 侧生效（client 侧因 index no-store，刷新即新 rev，无需重启）：
+- 2026-11-05 · Threadflow 评估会话创建与配置只读核对：Host 经 `engine.kick → dispatch → driver.ensure → agents.create/resume → agent.followup` 唤醒，一线程复用一个独立 session；创建/冷恢复显式读取 `agentDefaultModel.currentSelection()`，已有内存 Agent 直接复用，不从触发主会话继承模型。当前 3080 API 返回默认 `openai-codex / gpt-6.1-sol / medium`、build `0.1.0-review1`，两条线程 waiting；这仅证明当前默认配置，不证明已有会话实际模型。preset 的 complete persona、关闭 runtime context，配合 tools.restrict 和 Host guard 仅放行 read/submit；本轮未新起模型、未改插件或运行配置。证据：`/Users/zjy/Developer/agent/dsh/plugins/threadflow/index.js`、`engine.js`、`cordis.patch.yml`。
 
-```bash
-launchctl kickstart -k gui/$(id -u)/com.deepseek.dsh-web
-```
+- 2026-11-02 · 升级至 v0.2.1-rc.5。[明细](local-ledger/upgrades.md#rc-5)
+- 2026-11-02 · Markdown 增强，支持 GitHub Alerts、Mermaid 与表格样式。[明细](local-ledger/session-ui.md#markdown)
+- 2026-11-02 · 会话排序、置顶与收藏扩展点调研。[明细](local-ledger/session-favorites.md#research)
+- 2026-11-03 · recent-sort 安装与收藏插件 v1。[明细](local-ledger/session-favorites.md#v1)
+- 2026-11-03 · 窄屏完全折叠侧栏，并适配收藏面板和快速切换。[明细](local-ledger/session-ui.md#narrow-sidebar)
+- 2026-11-03 · 双击会话行就地改名，当时未提交。[明细](local-ledger/session-ui.md#inline-rename)
+- 2026-11-03 · 归档保留插件装入 Web profile。[明细](local-ledger/archive-retention.md#initial)
+- 2026-11-03 · 归档保留改为审批门控，核实 Host 插件可热重载。[明细](local-ledger/archive-retention.md#approval)
+- 2026-11-03 · 收藏 v2 改为 Host 共享存储。[明细](local-ledger/session-favorites.md#v2)
+- 2026-11-03 · 收藏 v0.3.0 增加跨工作区最近 10 条。[明细](local-ledger/session-favorites.md#v0-3-0)
+- 2026-11-03 · 用量统计插件上线，含 token、成本、预算与 CPU。[明细](local-ledger/usage-stats.md#initial)
+- 2026-11-03 · 视觉风格插件增加五种全应用风格。[明细](local-ledger/style-switcher.md#initial)
+- 2026-11-03 · 四座建筑的 WebGL 面板。[明细](local-ledger/landmarks-3d.md#initial)
+- 2026-11-03 · 收藏 v0.3.1 最近面板剔除子会话。[明细](local-ledger/session-favorites.md#v0-3-1)
+- 2026-11-03 · 商家券补同步复盘，重复调用未硬停与模型侧 prefill 慢。[明细](local-ledger/dev-playbook-integration.md#coupon-review)
+- 2026-11-03 · 收藏 v0.3.2 对齐宿主菜单行与切换入口。[明细](local-ledger/session-favorites.md#v0-3-2)
+- 2026-11-04 · 用量统计 v0.1.1 修复面板一闪即空。[明细](local-ledger/usage-stats.md#v0-1-1)
+- 2026-11-04 · 用量统计 v0.1.2 增加会话明细分页，实测每页 20 条。[明细](local-ledger/usage-stats.md#v0-1-2)
+- 2026-11-04 · 修复刷新后主题被宿主设置覆盖。[明细](local-ledger/style-switcher.md#refresh-fix)
+- 2026-11-04 · 收藏 v0.3.3 最近面板复用宿主 StateDot。[明细](local-ledger/session-favorites.md#v0-3-3)
+- 2026-11-04 · 用量统计 v0.1.3 修复图表裁切、图例与 CPU 轴。[明细](local-ledger/usage-stats.md#v0-1-3)
+- 2026-11-04 · 用量统计 v0.1.4 增加模型归账排序与首屏 5 秒重试。[明细](local-ledger/usage-stats.md#v0-1-4)
+- 2026-11-04 · 输入栏增加 SuperGrok 周限额入口，修复点开即消失。[明细](local-ledger/grok-quota.md#v0-1-0)
+- 2026-11-04 · 收藏与最近合并为一个「会话」面板，最近条数可调且已收藏不再重复出现。[明细](local-ledger/session-favorites.md#v0-4-0)
+- 2026-11-04 · 工作区标题栏增加定位到当前会话的准星按钮，未提交。[明细](local-ledger/session-ui.md#locate-current)
+- 2026-11-04 · 对话标题可双击改名，工作区标题栏可搜索并跳转到目录。[明细](local-ledger/session-ui.md#locate-current)
+- 2026-11-04 · 会话面板支持左右拖拽收藏和移出。[明细](local-ledger/session-favorites.md#v0-4-1)
+- 2026-11-05 · 右侧栏工作区摘要插件 `@local/workspace-brief` 装入 Web profile（`application: applied`）。目录取会话工作目录，Git 只读已登记工作区内的仓库；`/Users/zjy/Developer/agent` 当时不是 Git 仓库。源码在 `~/Developer/agent/dsh/plugins/workspace-brief`。
+- 2026-11-05 · 会话 750358 连续模型请求 400，仅诊断；历史消息兼容性为候选，具体上游原因未暴露。[明细](local-ledger/service-incidents.md#nov05-session-750358)
+- 2026-11-05 · 会话 750358 继续诊断：同源 Qwen／DeepSeek 对照均确认 seq84 无关搜索结果触发输入内容审核；更正 `</think>` 主要嫌疑，未改原会话。[明细](local-ledger/service-incidents.md#nov05-session-750358)
+- 2026-11-05 · Grok 周限额入口移至输入栏模型选择器旁的 `conversation.input.right`，与 Codex 订阅额度并列，live slot 和桌面截图已验证。[明细](local-ledger/grok-quota.md#composer-position)
+- 2026-11-06 · Threadflow v0.2.1 补齐测试工单独立执行→四行回写→自动复核；当前 build=0.2.1-workers3、管理器 application=applied。既有 Ai-center 工单 99d14a71 保持原单、执行会话 c5c938d9 保持原会话，实际查询后 completed，线程 6a51a14b 自动复核 closed。50 项 Node 回归通过，原 Python 18 项有效验证复用；已核对日志聚合 21 个 logger×特征环境分组及20个小时分组均合计166条。修复旧 Grok 401 笼统报错、错误 /dev/null 凭据覆盖、缺少已登记日志目标、任务问题被追问覆盖，以及调度泵重入丢唤醒问题。未改业务代码/配置、未部署、周期关闭。新增执行卡片 Client 注册活跃，但当前用户在其他设置页面，未打断其操作做截图。详见[插件验收说明](</Users/zjy/Developer/agent/dsh/plugins/threadflow/README.md>)。
+- 2026-11-05 · Threadflow v0.1 线程看板插件安装到当前 web profile（管理器 `application: applied`，本机 HTTP 已验证）。[源码及说明](</Users/zjy/Developer/agent/dsh/plugins/threadflow/README.md>)；数据独立放 `~/Developer/agent/dsh/runtime/threadflow`。统一事件、TB 手动单条适配、独立评估会话、人工问题与只读工单提案、动作日志；周期关闭，不执行 Work Agent。21 项 Node 与 18 项 Python 离线测试通过；真实模型合成线程已进入 waiting 并写回问题。首次发现程序创建 Agent 不自动继承默认模型，已通过 `agentDefaultModel.currentSelection()` 显式传 agentOptions 修复。已修复复核发现的已提交恢复、旧版出票及投影失败吞调度问题。Host 源码修改不会自动热更新，本轮用管理器卸载/重装插件后核对 build 标识生效，未重启主力 DSH。解锁后追加验收：真实 HTZSZX-457 已经采集、唤醒评估并回写待人工；重复采集 duplicate=true。修复 TB 重定向 `/bug/section/all/task/…` 的来源身份匹配，以及 Client 文案需显式 locale.register 的遗漏；刷新后原生 DSH 中文看板、卡片、详情和人工答复入口已读 AX/截图确认。浅色、英文切换及管理器图标渲染仍未现场验收，未代用户答复真实问题，不宣称已完成真实业务的答复后拆单。
 
-### 已知坑与绕法（每次构建前对照）
-
-a. **必须 node22**：shell 默认 node20 会导致 tsdown `unrun` 导入失败、lefthook `third-party notices`（`fs.globSync`）崩溃。一切构建/提交命令包 `mise exec node@22 --`。
-b. **全量 `tsc -b` 会被 dock 分支 WIP 测试类型错误挡**：`apps/desktop/tests/update-overlay.spec.ts` 缺 `createMandatoryUpdateWindow` 导出；`packages/client/ui-theme/tests/host.client.spec.ts` 实参个数。绕法：`tsc -b tsconfig.<face>.json --noCheck`（只发射不检查）。
-c. **tsdown 全量 host 面当前报 `[@deepseek-ai/dsh-root] Cannot find entry: lib/types/{index,invariant,startup}.js`**（根因未查，历史状态问题）。绕法：**包级构建** `mise exec node@22 -- pnpm --filter <pkg> exec tsdown --env.DSH_BUILD_FACE host|client`（本次 fix 1/2 即如此出产物）。
-d. tsdown `clean:false`（不会清 lib）；`lib/index.js` 是 tsdown bundle，`lib/types/` 是 tsc 发射，**两者都要跑**。
-e. **切分支禁忌**：主工作区只停日常分支；其它分支用 `git worktree add`（验证过 worktree 内 `pnpm install --prefer-offline` ≈33s 可跑测试）。切分支后必须 `pnpm install` 对齐 node_modules，否则守护 `ERR_MODULE_NOT_FOUND`（如 `@deepseek-ai/dsh-atomic-write`）崩溃循环 → 桌面白屏（09-22 事故）。
-f. `git commit` 需 node22（同 a）；pre-push typecheck 在 node_modules 不齐时误杀 → 可 `--no-verify`（已用一次，上游 CI 会再验）。
-g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护无外部 ESTABLISHED 连接（见 `/tmp/dsh_idle_watcher.sh` 的 idle()）。
-
-## 4. 观测 / 排障手册
-
-- 取 token：`grep -o 'token=[^ ]*' /Users/zjy/logs/dsh/dsh-web.log | tail -1`
-- 浏览器自动化：`tbrowse -i <url>` 取索引、`tappi click/type/paste <idx>`；**坑**：`tappi elements` 看不到 textarea；多标签抢焦点 → 用 `tappi newtab` 开独立标签；React 受控 textarea 用 `execCommand('insertText')` 或**直接原生 `form.submit()`** 绕开 disabled 按钮；GitHub PR 创建表单在本机 Chrome 不渲染（mergeability 卡死）、legacy `/pull/create` POST 已死、网页 GraphQL 缺 csrf → **建 PR 需 gh CLI（未装）或手动**（h）。
-- 会话复盘探针：`.scratch/extract-session.ts <file> [stats|digest|users|raw-types]`（多帧 zstd 全帧解压；v4 schema 要点：顶层 `seq/time(epoch ms)`、`user/message → data.content[]`、`assistant/message → data.message.content[]`、`tool/call → data.arguments` 为 JSON 字符串、agent/inbox/spliced 存队友消息）。
-- 客户端埋点技巧：临时 `window.__dbg` + `fetch('/__dbg?d=...')` beacon，host 侧在 frontend-static fallback 打 `console.log`（曾用于定位 #6997 类缺陷；用完即删）。
-- WebSocket 抓包技巧：页面内 patch `WebSocket.prototype.send` 过滤方法名（注意 typert 载荷可能不含明文方法名，结论需谨慎）。
-
-## 5. 上游讨论索引（已核实，均无官方修复）
-
-| 帖 | 主题 | 与本机的关系 |
-|---|---|---|
-| #6997 | WebKit null 失焦关菜单（根因分析） | 已回帖+本地修复 |
-| #7442 | WKWebView/Tauri 模型菜单点选无效、selectModel 不发 | 同症状 |
-| #7302 | 所有 portaled 浮层 null 失焦吞点击 | 缺陷面更大，未全修 |
-| #7002 | iOS tap 被 drill focus + onBlur 丢 | 同因触屏变体 |
-| #6978 | AI 回复中打开会话长时间卡"载入历史"（zstd 解码霸占事件循环，yield=500） | 本地已改 10，待生效 |
-| #7527 | generation 变化时 openState 永久 loading（守卫静默早退、无超时） | 本地已加天花板，待生效 |
-| #3021 | reasoning(thinking) 间歇存成文本块泄露进可见对话；根因指向 `packages/llm/llm/src/assembler.ts` BlockAssembler delta 分类（reasoning 与 tool-call 交错时丢通道），次嫌疑 ReplayEnvelope 裁剪；**未进任何 release** | **新症状主嫌疑** |
-| #6532 / #7123 | 无可见正文的 reasoning-only 响应被判合法 stop ⇒ 静默空回复/回合终止 | **新症状"对话终止"半边的嫌疑** |
-| #6966 / #7143 / #7144 / #5838 | 弱网首帧全量、全局 30s RPC 超时、长会话载入难 | 相邻症状，非主因 |
-
-## 6. 未决问题
-
-1. **长对话概率性"思考/操作步骤泄露 + 对话终止"**（09-24 用户报告）：主嫌疑 #3021（assembler delta 分类）+ #6532/#7123（stop 判定）。**09-24 本地全量实证（5008 条 assistant/message，5 个 workspace 全部会话）**：持久化层**零** reasoning 错合并（DUP-MERGE）、**零** reasoning-only 静默终止、**零** tool-call 后工具被跳过即 turn/end；仅 2 个会话 tool/result>tool/call（方向相反，拼接/继承噪声）。→ 泄露/终止**不落盘**，候选：① provider 侧提前 stop 且末条为旁白体（dsh 按合法 stop 接受，#6532）；② 仅实时流/渲染层伪影（但 `assistant-stream.ts` 分桶只合并同类型同 index 相邻记录、`assembler.ts` 分类正确，代码层未见串道）；③ 事发会话不在本机 ~/.dsh。**探针可复用**：`.scratch/scan-log.ts`（泄露/reasoning-only）、`.scratch/scan2.ts`（工具跳过/计数失衡），跑法 `mise exec node@22 -- ./node_modules/.bin/tsx .scratch/scan-log.ts`；日志为多帧 zstd，须用 `scanZstdFrames`+`decompressZstdFrame`（帧={start,end}），事件 schema 为 `o.data.message.content[]`。**下一步需一个具体事发会话/截图**做文本比对定位。→ **09-24 已定论（用户确认"发继续即恢复且最终成功"）**：非客户端/存储 bug；= **模型侧提前 stop + dsh 接受侧缺陷**（#6532/#7123 同族：空/旁白体回复被判合法 stop，empty-response guard 不触发）。本地量化：319 回合命中"末条旁白体无 tool-call → turn/end → 下条用户输入为继续"签名 **1 例（≈0.3%）**；"泄露感"= 被截断回合的末条本就是模型的过程旁白。**决策=A**：记录在案 + 上游 #6532/#7123 回帖补证据（含 319/1 量化与"继续即恢复"行为特征）；不做本地守卫（误判风险）。探针 `.scratch/scan3.ts` 可复用。**09-24 已执行 A**：上游回帖已发并验证在帖——#6532（guard 不触发 + 319/1 量化 + "继续即恢复"行为特征 + 守卫按"实质答案"判定建议）、#7123（同族接受侧缺陷、旁白体变体 1/319、reasoning-only 本地 0 例）。
-**09-24 最终定论（上游 PerryLink 回帖 + 本地核实）**：本事件 = **SSE 流截断（无 `[DONE]`）→ `parseSse` 抛 `STREAM_CLOSED`（sse.ts:20-23 契约："truncated response — the model call cannot be trusted"）→ 该 attempt 不提交 assistant message（llm-retry 测试 transport-recovery.spec.ts:178/195 锁定）→ turn/end 带该 code 且**不自动重试**（`DEFAULT_RETRYABLE_CODES` 无 STREAM_CLOSED，retry-policy.ts:18-24）**。由此全部观测自洽：实时看到流式块（含思考/步骤旁白）→ 回合终止 → 持久化日志该回合无 assistant message（故全量扫描"干净"）→ 手动"继续"= 手动重发，即恢复。**配置旋钮**（如需自动重试）：provider 路由 `config.retryPolicy.retryableCodes` 加入 `STREAM_CLOSED`（docs/config-catalog.md:1201；本机 cordis.yml/settings.yaml 当前未设，走默认）。**决策：保持默认不加**——本机会话 tool-heavy，截断 attempt 可能已产生部分工具调用，自动重发=一次完整大上下文请求且无法排除重复副作用；0.3% 频率下手动"继续"成本更低。
-**09-24 载入历史复发定论**：两个长会话在写时桌面窗口仍卡"载入历史"。对照实验：同一时刻同一 2.0MB 在写会话（三端会话打通），Chrome 新 client **2.1s 载入 89 行**；host 事件循环正常（index avg 3ms / CPU 4.5% / yield=10 在跑）。→ host 与 bundle 均正常；桌面窗口卡死=**WKWebView 页面状态恢复**把重启前的卡住页面（openState=loading）原样 reinstated，未重新 boot。**解法=该窗口 ⌘R（或新窗口）**；ceiling 修复保证新 boot 页面 ≤30s 自愈。探针/计时法：tbrowse 搜索框定位会话→点击→轮询"载入历史…"消失与 `[data-chat-flow]` 行数。
-2. 载入历史卡顿：fix 1/2 待守护重启后复测（idle watcher 会自动重启并写 `/tmp/dsh_idle_restart_marker`）。
-3. `dsh-root` 缺 `lib/types/{index,invariant,startup}.js` 的根因（全量 host tsdown 被挡）。
-4. dock 分支两条 WIP 测试类型错误（§3-b）是否要修。
-
----
-
-## 7. 构建实录（按日期追加；"一次成功就要一直成功"）
-
-### 2026-09-24（fix #6978 / #7527 出产物）
-- 目标：只重出 `session-persistence-jsonl`（host 面）与 `session-controller`（client 面）两个包。
-- 失败路径（勿再走）：
-  1. `pnpm run build:lib:host`（= `tsc -b tsconfig.host.json && tsdown`）→ 被 §3-b 两条 WIP 测试类型错误挡死（分支切换使增量失效后才会暴露；增量未失效时曾"侥幸"通过）。
-  2. 直接 `tsdown --env.DSH_BUILD_FACE host` → `[@deepseek-ai/dsh-root] Cannot find entry: lib/types/{index,invariant,startup}.js`（§6-3 未决）。
-- 成功路径（**以后照抄**）：
-  1. `mise exec node@22 -- ./node_modules/typescript/bin/tsc -b tsconfig.host.json --noCheck`（发射全部 lib/types，绕过 WIP 测试错误）
-  2. 包级出 bundle：`mise exec node@22 -- pnpm --filter @deepseek-ai/dsh-session-persistence-jsonl exec tsdown --env.DSH_BUILD_FACE host`
-  3. client 面：`mise exec node@22 -- ./node_modules/.bin/tsdown --env.DSH_BUILD_FACE client`（本次成功；若报 dsh-root 同类错误则改包级）
-  4. 验证：`grep -o "ZSTD_DECODE_YIELD_INTERVAL_MS = [0-9]*" packages/session/session-persistence-jsonl/lib/index.js` 应为 10；`grep -o "OPEN_CEILING_MS = .*" packages/api/session-controller/lib/client.js` 应存在
-- 生效方式：host 侧需重启守护（`launchctl kickstart -k gui/$(id -u)/com.deepseek.dsh-web`）；**dsh 在工作中禁止重启**，用 `/tmp/dsh_idle_watcher.sh`（空闲判据：3 分钟无 journal 写入 且 无外部 ESTABLISHED 连接）自动择机重启，结果写 `/tmp/dsh_idle_restart_marker`、心跳写 `/tmp/dsh_watcher_heart.log`。
-- 纠错记录：tsdown 配置为 `clean:false`，**不会**清 lib；曾误判"tsdown 清空 lib/types"，实际缺失源于 dsh-root 入口问题（§6-3）。
-
-### 2026-09-24 事故：web boot "Failed to load plugins / 35 entries did not activate"
-- 现象：桌面/网页全白或报插件加载失败，所有插件 pending 等 `locale` 等服务；manifest entries 从 60 掉到 54。
-- 根因（**构建顺序不一致**，我引入）：client 包的 node 入口 `lib/index.js` 与 `lib/client.js` 由**包级 tsdown 从 `lib/types/`（tsc 产物）打包**。当天先跑了 tsdown client（11:28，吃了 master 时代旧 types，含 `.volatile()` 调用），后跑 `tsc -b tsconfig.client.json --noCheck --force`（11:34，重发射 dock 一致 types）→ bundle 与 types 错位；同时 `tsc -b host --noCheck` 重编了 vendor schemastery（dock 版**无** `.volatile` API）→ 9 个包 node 入口 import 抛 `….volatile is not a function` → host 装配时剔除 → 依赖它们服务的插件全部 pending。
-- 诊断捷径（**以后照抄**）：`node --input-type=module -e "await import('<pkg>/lib/index.js')"` 直接试 import 缺失包的 node 入口，报错即真凶；manifest 与 workspace `dsh.client` 包做差集定位缺失集。
-- 修复：`tsc -b tsconfig.client.json --noCheck --force` → **再** `tsdown --env.DSH_BUILD_FACE client` → 重启守护 → entries 60、boot 恢复。
-- **构建铁律（更新 §3）**：任何 face 的构建必须**先 tsc 发射、后 tsdown 打包**，同一次完成；若怀疑产物错位，加 `--force` 全量重发射后再打包；构建后用 import 探针验证关键包 node 入口可加载。
-- 另：曾手工补 18 个 workspace 符号链接（root 与 apps/cli 的 node_modules/@deepseek-ai/ 下 9 包）——事后证明**非**本事故根因，但保留无害；若再遇"包发现不到"先跑 import 探针而非补链。
-
-### 2026-10-08（平滑升级至 v0.2.1-alpha.1 / 0.2.0 里程碑）
-- 目标：将 dsh 升级至官方最新 v0.2.1-alpha.1（包含 0.2.0 里程碑全部新特性：Session Inspector 会话检查器、Schedule 任务计划器、模型下拉模糊搜索与吸顶分类、底层协议/流式解析优化等），同时无损保留本机 552KB 原生 Swift WKWebView 桌面端与 launchd 守护架构。
-- 移植本地关键特性与补丁：
-  1. `DesktopAttention`：保持桌面 Dock 栏未读计数标记与跳动（`packages/client/ui-layout/src/client/DesktopAttention.tsx`，在 `AppFrame.tsx` 挂载 `useSessionStatus`）。
-  2. `ModelSelect` 按钮防失焦拦截：在 0.2.1 全新重构的模型搜索框组件中保留 `downInsideRef` 追踪与 `onBlur` 防御，彻底解决 WKWebView 下点击模型选项被 blur 吞掉无法切换的问题。
-  3. `ModelDirectory` 异常兜底：保留 `selectModel` 的 `try...catch...finally` 守卫，避免因偶发 RPC 异常导致 `selecting` 状态永久死锁。
-  4. `frontend-static` HTML 防缓存：在 `serveStatic` 对 HTML 响应追加 `cache-control: no-store`，确保插件 rev manifest 实时生效，防止 WebKit 客户端缓存旧模块。
-  5. `session-persistence-jsonl` 解码切片调优：保留 `ZSTD_DECODE_YIELD_INTERVAL_MS = 10`（上游 issue #6978），防止大文件 zstd 解码长周期独占 Node.js 事件循环。
-  6. `api-session-controller` 载入天花板：保留 `OPEN_CEILING_MS = 30_000`（上游 issue #7527），30 秒超时强行自愈 resync，彻底根治长会话 loading 悬挂。
-- 验证矩阵：
-  - `session-persistence-jsonl` 183/183 测试全部通过。
-  - `ui-model-selection` 78/78 测试全部通过。
-  - `ui-layout` 116/116 测试全部通过。
-  - 动态 ESM import 探针全部通过。
-  - 官方 0.2.0 桌面端为 ~300MB 重型 Electron，而本机原生 Swift WKWebView（552KB）架构提供瞬间启动、零冗余内存开销、`Cmd+Opt+T` 窗口置顶、窗口关闭后台 Agent 不中断等独有优势。0.2.0 全部 UI/内核能力完全由 Web/Host 服务驱动，原生薄壳架构完美兼容。
-
-### 2026-10-10（手机移动端远程访问方案落地与 365 天持久免密改造）
-- 目标：实现手机全天候随身远程访问 DSH，且保留原生 PWA 全屏沉浸体验；解决重复扫码/登录问题。
-- 本地改动：
-  1. `packages/client/connection/src/index.ts`：将 `cookieMaxAgeDays` 默认值与回退值由 30 天扩展为 365 天（1 年）。
-  2. `packages/bundle/web-app/cordis.patch.yml`：在 connection 行显式注入 `cookieMaxAgeDays: 365`。
-  3. `/Users/zjy/.local/bin/dsh-web-service`：启动参数追加 `--trusted-host zjy-mac-mini.tailebb7f8.ts.net --trusted-host zjy-mac-mini.tailebb7f8.ts.net:3080 --trusted-host 100.67.109.28 --trusted-host 100.67.109.28:3080`，放行 Tailscale 域名与私网 IP 穿透 `/api` 安全栅栏。
-  4. 网络基础设施：配置 Tailscale Serve 监听 8443 反代至 `127.0.0.1:3080`（`https://zjy-mac-mini.tailebb7f8.ts.net:8443`），由 Tailscale 自动托管 Let's Encrypt 证书并终结 TLS，满足移动端 PWA 安装全屏必需的 HTTPS 契约。
-  5. 沉淀全局通用工具：`dsh-qr`（存放在 `~/Developer/agent/bin/dsh-qr`，软链至 `/opt/homebrew/bin/dsh-qr`），自动提取日志最新 token、生成 Tailscale 与局域网 URL，并直接在终端输出 ANSI 二维码供手机相机扫码。
-- 验证矩阵：
-  - `browser-auth.host.spec.ts` 6/6 单测全部绿标。
-  - curl 实测 `https://zjy-mac-mini.tailebb7f8.ts.net:8443/?token=...` 返回 303 并签发 `Max-Age=31536000`（精确 1 年）持久 Cookie。
-  - curl 携带 Cookie 请求返回 HTTP/2 200，API 栅栏正常放行。
-
-### 2026-10-13（平滑升级至 v0.2.1-alpha.2 并保留全部定制补丁）
-- 目标：将源码主干平滑变基同步至官方最新 `v0.2.1-alpha.2`，获得思考过程机翻、Git Worktrees 插件、AGENTS.md 规范支持、working_directory 工具、独立字体字号控制、Agent Teams 直连通信及最新安全/稳定性修复；同时 100% 保持本地自研的全部原生能力。
-- 变基与本地补丁保全：
-  1. `DesktopAttention` 原生 macOS Dock 注意力体系（红色角标、会话等待弹跳）。
-  2. `ModelSelect downInsideRef` WKWebView 点击防吞修复。
-  3. `session-persistence-jsonl` 解码切片 10ms 调优。
-  4. `api-session-controller` 30s open ceiling 兜底自愈。
-  5. `frontend-static` HTML no-store 防缓存穿透。
-  6. `cookieMaxAgeDays: 365` 手机端 365 天长效免密 Cookie。
-  7. 清理因上游重构移动而残留的 11 个旧包目录，避免构建干扰。
-  8. 联动更新 `~/.dsh/profiles/web`：软链本地最新的 `agent-team-profile` 0.2.1-alpha.2，解决旧版本 peerDependencies 兼容告警。
-- 验证矩阵：
-  - `tsc -b tsconfig.host.json`、`tsdown host`、`tsc -b tsconfig.client.json`、`tsdown client`、`dsh-web-frontend` 全链路构建成功。
-  - `browser-auth.host.spec.ts` 8/8 单测全部通过。
-  - 守护服务正常运行（PID 常驻），curl 本地 3080 及 Tailscale HTTPS 8443 返回 303 并签发精确 1 年 Cookie（Expires 2027-10-13）。
-  - `dsh-qr` 输出二维码与链接正常。
-
-### 2026-10-14 升级残留三连修 + dsh 健康检查机制（Hermes 执行）
-- 问题 1 `vision-link 报错`：核实后当前 boot 已无 vision-link 任何报错线（17:28 工作站对 src/index.js 的 WIP 已覆盖 settings.register 移除与 webServer 注入声明；`inject=['attachments','llm','settings']` + `typeof ctx.settings?.register === 'function'` 守卫在岗）。本次未改插件源码。
-- 问题 2 `agent-team 禁用`：`~/.dsh/profiles/web/.plugin-manager/` 现仅剩 logs/，旧版本行元数据已清空；当前 boot 无 `disabling profile plugin row` 行。结论：升级遗留已闭环。
-- 问题 3 `dsh-atomic-write 悬挂导入`（昨日 217 次 ERR_MODULE_NOT_FOUND 崩溃的源头）：
-  - 根因：2026-10-13 清理残留旧包时把 `packages/util/atomic-write` 连带删除；但上游的 plugin-manager、llm-deepseek 等源码仍 import `@deepseek-ai/dsh-atomic-write`（上游靠私有 registry 提供，本机无）。
-  - 修法：`git checkout e2c410ef84 -- packages/util/atomic-write` 从 0.2.1-alpha.2 发布提交恢复该包（小型 util 包：src + tests + 预编译 lib），再 `pnpm install --force --prefer-offline` 重链整树。不手改 import 以保持与 upstream 无冲突。
-  - **Rebase 注意**：该包是本地 vendor 恢复；每次变基后跑 `pnpm install`，若上游重新内建该目录则删本地重复。
-- 健康检查机制（一劳永逸的体检）：`my-little-hermes/scripts/dsh_health_check.py --cron`
-  - 三查：①最近一次 boot 日志（插件禁用/vision-link 报错/条目激活失败）②vision-link settings API 守卫存在性 ③workspace 源码悬挂导入（按 workspace 包名集合 + node_modules 交集判定，tests/ 不告警）。
-  - 有问题时经 `feishu_topic_send.py` 直发 Claude 回调 topic，同签名 12h 冷却；日志落 `~/logs/dsh/dsh-health.log`。
-  - LaunchAgent：`~/Library/LaunchAgents/com.dsh-health-check.plist`（每日 08:10）。因 Hermes gateway 禁止 launchctl 注册，需在独立终端执行一次：
-    `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.dsh-health-check.plist`
-- 已知噪音（非故障）：每 boot 的 `dsh-vision-link composeError/ExperimentalWarning` 历史线已随新 boot 清空；`--host 0.0.0.0 被拒` 是 10-13 夜间某次手动启动尝试，dsh 安全机制正常。
-- 验证（2026-10-14 上午终验）：
-  - `dsh plugin --profile web --version` 通过（昨日 217 次崩溃的调用路径，现返回 pnpm 版本号 exit 0）。
-  - importer 级解析冒烟：plugin-manager 目录内 `import('@deepseek-ai/dsh-atomic-write')` → `withFileLock,writeFileAtomic`；office-to-pdf 目录内 `import('@deepseek-ai/libreoffice-kit')` → 正常导出（该包同属私有 registry 依赖，19 分钟全量 install 已一并恢复；注意校验要在依赖方目录做，仓根 node_modules 不提升这些包）。
-  - `dsh_health_check.py --cron` 全项通过（exit 0）；扫描器三判定源：workspace 包名集合 / 仓根 node_modules / pnpm-lock 快照。
-
-### 2026-10-14 收尾（Grok 复核后补完）
-- 冒烟：`app-boot` 内 `import('@deepseek-ai/dsh-atomic-write')` 得到 `withFileLock,writeFileAtomic`；`office-to-pdf` 内 `import('@deepseek-ai/libreoffice-kit')` 得到 `createConverter` 等导出。两个包都在依赖方的 `node_modules` 和 `node_modules/.pnpm/node_modules/@deepseek-ai/`，仓根没有提升。
-- 体检扫描改为只认工作区包名和 pnpm 已经链出的目录。lockfile 里有名字不再算已安装，避免再漏掉「lock 还在、目录被删」。`dsh_health_check.py --cron --no-notify` 退出码 0。
-- LaunchAgent `com.dsh-health-check` 已 `launchctl bootstrap`，每日 08:10 跑，日志 `/tmp/dsh-health-check.log` 与 `~/logs/dsh/dsh-health.log`。
-- `dsh plugin --profile web --version` 退出码 0。09:27 那次 boot 之后没有新的 vision-link / disabling 行。
-
-### 2026-10-19（平滑升级至 v0.2.1-rc.2 候选发布版并保留全部定制补丁）
-- 目标：将源码主干平滑变基同步至官方最新 `v0.2.1-rc.2`（包含 rc.1、alpha.5、alpha.4、alpha.3 累计 990 个 commits），获得 DeepSeek-V4.1-Flash-1017 适配、DeepSeek 原生 Search/Fetch API、自定义插件市场索引源、UI 模型推理等级调整、敏感凭据自动脱敏、PTC Node In-Memory 内存持久执行、SDK Resume 等全部重磅特性；同时 100% 保持本地自研的全部原生能力。
-- 变基与本地补丁保全：
-  1. `DesktopAttention` 原生 macOS Dock 注意力体系（红色角标、会话等待弹跳）。
-  2. `ModelSelect downInsideRef` WKWebView 点击防吞修复。
-  3. `session-persistence-jsonl` 解码切片 10ms 调优。
-  4. `api-session-controller` 30s open ceiling 兜底自愈。
-  5. `frontend-static` HTML no-store 防缓存穿透。
-  6. `cookieMaxAgeDays: 365` 手机端 365 天长效免密 Cookie。
-  7. 上游已官方内建 `packages/util/atomic-write`，整树依赖平滑解析。
-- 验证矩阵：
-  - `git rebase dsh-v0.2.1-rc.2` 零冲突平滑变基。
-  - `pnpm install` 27 秒快速完成。
-  - `tsc host`、`tsdown host`、`tsc client`、`tsdown client`、`dsh-web-frontend` 全链路自编译成功。
-  - `browser-auth.host.spec.ts` 10/10 单测全部通过。
-  - `dsh_health_check.py --cron --no-notify` 全项体检通过（exit 0）。
-  - 守护服务重启正常运行，curl 本地 3080 及 Tailscale HTTPS 8443 均返回 303 并签发精确 1 年 Cookie（Expires: 2027-10-19）。
-  - `dsh-qr` 输出二维码与链接正常。
-
-### 2026-10-19（作战台委派插件 @local/dsh-ops-dispatch 安装与踩坑实录）
-- 目标：dev-playbook 工作区插件 `subagents/plugins/ops-dispatch/`（dispatch 委派工具 + Lead 危险写命令硬闸）装进 profile `web`。
-- 踩坑 1（本地目录 bundle 的依赖解析）：`install_bundle` 对工作区目录是 **link 安装**，Node 按模块真实路径解析 import——插件源目录内需要自己的依赖。修法：插件目录建 `node_modules/@deepseek-ai/dsh-tools -> <checkout>/packages/core/tools` 软链（lib 产物齐全，其自身依赖在 checkout 内自解析）；dev-playbook `.gitignore` 已加 `**/node_modules/`。注意 `link:` 依赖声明救不了（pnpm 只把 bundle 链进 profile，不往源目录装依赖）。
-- 踩坑 2（重复安装）：激活失败后直接重跑 `install_bundle` 报 `already-installed`；正确循环 = `remove_bundle` → `install_bundle`（均 live 生效）。
-- 踩坑 3（值 schema）：defineTool 的 output 值 schema 中嵌套对象必须显式 `additionalProperties: true|false`，否则 JsonSchemaError 拒绝激活（错误文案给到属性路径）。
-- 关键 API 契约（以后照抄）：宿主插件 `export function apply(ctx, config)` + `export const inject=['agents','agentTeams','tools']`；scoped 工具经 `agent.ctx.tools.register(defineTool({...}))`，逐 agent 挂 `ctx.on('agent/created')`；硬闸 `ctx.tools.guard(execution => string | undefined)`，execution={name,args,agent}；孵化 `spawnTeammate(agent,{name,description,prompt:[{type:'text',text}],context:'fresh',provider:'spawn',signal})`；身份判定 `tryMembership(agent).role === 'lead'`。
-- 验证：行 `include:ops-dispatch` active、application: applied、0 warnings；dispatch 工具与硬闸**仅新会话生效**（现有会话保留旧插件修订，需新会话冒烟）。
-- 参考实现：`packages/experimental/tool-agent-team/src/index.ts`；插件清单规范：`packages/preset/agent-preset/skills/cordis-plugin-development/references/host-plugin.md`。
-
-### 2026-10-24（平滑升级至 v0.2.1-rc.3 并保留全部定制补丁）
-- 目标：变基同步至官方 `v0.2.1-rc.3`（相对 rc.2 仅 6 个提交：DeepSeek API-key 路由跟随官方 `/models` 列表 #6944、导航栏入口自定义 #6247、导航/预设选择埋点 #6600）。上游 master 同期狂飙（rc.2 后已 1500+ commits、日均 200+，LiveShare 协作协议等大特性蓄势），维持"跟随 release、不追 master"策略。
-- 升级前置整理：
-  1. 补提交上次遗留未入库的台账记录（ops-dispatch 一节，独立 `docs(ledger)` 提交）。
-  2. cua-macos 签名脚本 WIP（`build:native` 追加 `sign-native.sh` + `scripts/`）stash 保护、变基后原样恢复，未入库。
-- 变基与本地补丁保全（7/7）：`DesktopAttention` / `ModelSelect downInsideRef` / zstd 解码切片 10ms / 30s open ceiling / `frontend-static` HTML no-store / `cookieMaxAgeDays: 365`（含 cordis.patch.yml 注入）/ atomic-write（上游内建）。`git rebase dsh-v0.2.1-rc.3` 零冲突。
-- 验证矩阵：
-  - `pnpm install` 22 秒完成。
-  - `build:lib:host`（tsc + tsdown + desktop bundle）、`build:lib:client`、`dsh-web-frontend` 全链路自编译成功。
-  - 产物级核验：`ZSTD_DECODE_YIELD_INTERVAL_MS = 10` 已进 persistence-jsonl lib；`OPEN_CEILING_MS` 已进 session-controller client bundle；frontend-static lib 含 `no-store`。
-  - import 探针（在依赖方目录执行）：plugin-manager → atomic-write 得 `withFileLock,writeFileAtomic`；app-boot 59 exports；llm-deepseek ok。
-  - `browser-auth.host.spec.ts` 10/10 全绿。
-  - `dsh_health_check.py --cron --no-notify` 体检干净（exit 0）。
-  - 空闲判据（3 分钟 0 journal 写入 + 0 外部 ESTABLISHED）通过后 kickstart 重启守护；本次 boot 日志零 `disabling` / `ERR_MODULE_NOT_FOUND` / vision-link 报错线（注意：日志文件跨 boot 累积，扫描须先用最后一条 `dsh web:` token 行切出本次 boot 段，否则会把 alpha.1 时代的历史告警误判为现状）。
-  - `dsh --version` = 0.2.1-rc.3；curl 本地 3080 与 Tailscale 8443 均返回 303 并签发 `Max-Age=31536000` 精确 1 年 Cookie（Expires 2027-10-24）。
-  - `dsh plugin --profile web --version` exit 0（返回 pnpm 12.3.4，历史崩溃路径健康）；profile 4 行依赖全在位（agent-team-profile / ops-dispatch / vision-link 均 link 本地）。
-- 踩坑（vitest 运行位置）：在包目录内 `pnpm exec vitest run tests/xxx.spec.ts` 报 "No test files found"（workspace include globs 以仓库根解析）；必须在仓库根执行 `pnpm exec vitest run packages/<域>/<包>/tests/xxx.spec.ts`。
-
-### 2026-10-26（后台无响应，采样后重启恢复）
-- PID 89396 自 10-24 17:20 运行近 47 小时，CPU 87.2%，RSS 约 3.7 GiB，sample physical footprint 5.3G；3080 仍监听但本机 HTTP 10 秒无字节响应。
-- 重启前核查：最近 3 分钟无 session.v3.jsonl.zstd 写入，进程无外部 ESTABLISHED 连接，仅本机前端连接。
-- 采样保存于 `/Users/zjy/Developer/agent/.scratch/dsh-hang-20261026/process-sample.txt`：主线程样本均停留在 fs stat rejection 后的微任务执行，含 AsyncGenerator / Proxy 调用；与历史 OOM 栈相似，但尚不能定位具体 JS 源码或断言内存泄漏。
-- 执行 launchctl kickstart -k 后 PID 25599；CPU 回落 0.4%，RSS 约 242 MiB。无认证 HTTP 401 耗时 4ms；现有 token 认证 303、带 cookie 页面 200，HTML boot manifest 存在。后台恢复；桌面如保留旧卡住状态需 Cmd+R。
-- 健康检查盲点：当天 08:10 仍报告 0 项问题，现有静态日志/依赖检查不足以检测事件循环卡死，应后续补带超时的 HTTP 活性检查。
-
-### 2026-10-26 补查：受影响会话与活动检查更正
-- 当前会话格式已为 `session.v4.jsonl.zstd`；此前只匹配 v3 的空闲检查范围不完整。补扫今日 v4 事件：重启前最后事件为 16:22:46，仍早于诊断/重启超过 3 分钟，但以后必须兼容 v4，不能沿用 v3 文件名。
-- 「知识图谱一键拓展流程」`session-fd1524b4-2ec0-4348-aae7-da1863f675a8`：16:22:40 第 5 回合第 106 步结束为 interrupted；此前 grep 已正常退出，正在收尾更新 B07 交付文档。
-- 「省钱季卡会员权益改图」`session-ee78eaec-914f-46ac-b167-c3009c02e45c`：16:22:46 第 1 回合第 3 步结束为 interrupted；此前两份案例 read 与 read_image 均已返回。重启后 16:31:16 有用户“继续”与 turn/start。
-- 「知识图谱创建接口设计」16:21:55 已 completed；相关两个部署/复验子会话分别于 16:17:42 / 16:20:03 completed。
-- 可以识别中断会话，但没有证据将主线程异常归因到其中某一个；interrupted 事件本身不说明中断来源，原生采样亦不含 session ID。
-
-### 2026-10-28（dev-playbook 委派入口收敛与运行态验证）
-- 自写 `subagents/plugins/ops-dispatch` 升至 1.2.0：旧 dispatch 仅返回工具／主会话入口；工作台会话从 CALLING.md 的短段注入委派判断系统提示，其他目录不注入。固定操作直调，先消歧，独立任务有收益时再委派；原生 Team API、模型、账号、数量与上下文配置不改。
-- 真实宿主发现旧接口记录已过期：tools.guard 读取 `execution.arguments`，不是旧台账所写 `args`。已修；此前替身沿用旧字段，不能证明真实执行拦截有效。
-- 本机 composed web 配置显示：顶层直式 subagent 已禁用，但 standard 等预设内部仍注册 subagent／subagent_fork；当前内置提示依可见工具动态生成，不应把历史工具名一律归因于旧上下文。
-- 9 项针对性测试通过；经 dsh web + 临时 overlay 的真实 Loader／standard 预设验证：系统提示含统一规则（385 字符，位于 Team 说明之前），旧专员名被真实工具管道拒绝，独立协作工具保留，最终验证 0 模型步骤。首次失败探针曾产生一个隔离子会话（1 步、1128 输出 token），已终止；后续探针加入兜底阻断。证据与备份位于 dev-playbook/.scratch/dsh-delegation-policy-20261028/。
-- 主力实例切换须观察空闲：近期无 journal 写入且无外部活动连接；本轮不强杀活跃任务。最终切换结果回写 dev-playbook 的 DSH孵化入口核对。
-
-- 2026-10-28 后续启用结果：空闲切换已完成，主力 PID 19446 → 31998，原认证 HTTP 200、boot manifest 正常；切换前无活跃会话／步骤／待处理调用，近 3 分钟无写入且无外部连接。最终记录：dev-playbook/ops/07-架构与知识/DSH空闲切换结果.md。
-
-### 2026-10-28（业务排查会话复盘：源码 502 与重复调用）
-- 核查 session-6a1494ff-920f-4cc0-8bdc-a1c3e8f09ed5 至 seq 499：首条请求到根因约 21 分 52 秒，57 个模型步骤、76 次工具调用，无 subagent／Team 孵化。不能把本例慢因继续归结为委派。
-- code-search 的 Sourcegraph 请求用 sys.exit，而 read／repos／status 外层只接 Exception，造成回退与独立诊断失效。工作台脚本现已修：read 直接 GitLab，HTTP 错误可捕获，status 报两项且故障退出 1；6 项回归通过，实际指定分支文件 328 ms 读到，Sourcegraph 同时仍 502。
-- 会话还将 trace ID 当环境号、混淆部署分支与构建提交、猜结果文件名、重复执行明确 SQL_BLOCKED 的 USE 查询。CALLING 短段补失败停止和证据精度，根入口明确需要源码才查版本；当前插件每次组装读取该段，不改 DSH 源码／账号／profile，不重启活跃主力进程。
-- 详情与覆盖限制：dev-playbook/ops/07-架构与知识/案例复盘/2026-10-28-DSH源码读取502与重复排查.md。业务写库、修代码和部署仍由原会话处理，本次没有接手执行。
-
-### 2026-10-28（生产／测试场景工作区调研）
-- 本机 skill-filesystem 以最近 .git 为项目根，缺 Git 时使用 cwd；普通仓库子目录不会自动隔离根技能。用户希望同时支持 DSH、Codex、反重力，当前建议同级场景工作目录，公共场景定义与工具仍维护在 dev-playbook。
-- ops-dispatch 的 inWorkbench 目前只匹配 dev-playbook 及子目录；若后续创建同级场景，须明确登记范围或验证公共规则加载，不能假定已继承委派提示／旧专员检查。此次仅调研记录，未改 profile、插件代码、主力进程或模型配置。
-- 方案与待验收项：dev-playbook/ops/07-架构与知识/场景工作区方案.md。
-
-### 2026-10-28（场景日志 Skill 接入与零模型验证）
-- dev-playbook 生产／测试子目录分别挂 prd-log-data-query／test-log-data-query，固定环境脚本共用查询核心；DSH 默认 Git 根发现不变，场景通过 dsh-log-skills.patch.yml 插入独立 provider，不替换标准预设。
-- 两项真实 web profile 验证发现及读取对应 Skill、未见另一场景，0 模型步骤；临时实例均已关闭。未修改／重启主力 3080 或模型账号配置。根级公共 Skill 仍保留并指引场景脚本，完整隔离未完成。
-- Codex 实际发现与两环境只读查询通过，反重力 UI 读取超时尚未验收。详情：dev-playbook/ops/07-架构与知识/场景日志接入验收.md。
-
-- 2026-10-28 场景目录按用户要求改为 prod-troubleshooting、test-troubleshooting、development。DSH 局部挂载绝对路径及测试已同步；两项真实 profile 验证仍通过，0 模型步骤，主力进程与全机配置未改。
-
-
-### 2026-10-29（dev-playbook角色原生技能发现适配，主力待启用）
-- 默认skill-filesystem按Git根发现，角色子目录AGENTS被读取不等于原生Skill已注册。工作台ops-dispatch1.3.0新增scene-skills.js，复用现有dsh-skill-filesystem并按查询cwd／真实路径过滤四角色；公共／用户／内置provider不变，不改DSH核心、账号或全局profile。依赖与既有dsh-tools一样链接当前checkout。
-- 9项真实web profile发现／原生skill加载验收通过，含默认不带角色patch及旧patch兼容；同一Agent通过working_directory切四角色、根、角色子目录、旧软链及仓外共8视图无串场，0模型步骤。9项旧入口与1项真实委派策略回归通过。
-- 主力3080 PID31998仍有活动会话／外部连接，未重启或热卸载。实现完成不表示主力已启用；当前运行态仍可按角色AGENTS明确路径读Skill兜底。切换须再次确认无活跃步骤／待处理调用、近3分钟无会话写入且无外部连接。证据、回退及最新状态：dev-playbook/ops/07-架构与知识/DSH场景技能发现修复.md。
-
-
-### 2026-10-29（fee2c9c0完整会话复盘，未改运行态）
-- 核对至seq796：60分05秒、106模型步骤、118工具调用；关键偏差是把报错当库内事实、实际定义带128前缀仍沿删索引绕过、工具返回字段／SQL错误误读、已读IDEA优先及test包含编译规则仍走重复Maven验证。新查库短规则已在seq361的system/message出现，说明后续绕行不能全部归于旧上下文。未接管原任务、未重启主力或回滚业务提交；完整证据与针对性建议见dev-playbook/ops/07-架构与知识/案例复盘/2026-10-29-DSH数据库归属不明仍试查.md#全程补查不直接的步骤及交付问题。
-
-
-### 2026-10-29（4ff20c64分析场景编译等待复核）
-- 最近轮次绕开公共构建入口，裸mvn3.9.9/JDK17因Lombok失败，再临时切JDK8编译；16:34:09任务已结束，后续13项测试通过，不是持续编译死锁。管道tail再echo会掩盖真实Maven退出码。
-- 工作台分析角色现已直链DEVELOPMENT构建／测试入口，CALLING动态段明确普通Java优先可用IDEA、Maven复用登记环境及真实结果；已有当前代码的有效验证不得因换入口／补格式再跑。10项兼容及真实profile回归通过，未改DSH核心或重启主力，也未接管业务验证。记录：dev-playbook/ops/07-架构与知识/案例复盘/2026-10-29-DSH分析场景绕开构建入口.md。
-
-- 4ff20c64收尾核实：仍额外重编79秒，16:40:53返回Maven真实退出码0，第7回合seq541 completed；13项既有单测已通过。已补文本规则不等于本次在途动作已被改变，复用已有验证的实际效果继续跟进。
-
-### 2026-11-02（平滑升级至 v0.2.1-rc.5 并保留全部定制补丁）
-- 目标：变基同步至官方 `v0.2.1-rc.5`（相对 rc.3 合入 13 个提交，核心特性包括：修复 Web 端思考块/Reasoning Block 渲染与折叠 `#7484`、修复 ACP stdout 污染 `#7168`/`#7179`、修复 View Tab Tooltip 溢出提示 `#7183`/`#7342` 等）。
-- 升级前置整理：
-  1. 补提交上次遗留未入库的台账记录（session review 与故障记录，commit `26b771117b`）。
-  2. cua-macos 签名脚本 WIP（`packages/experimental/cua-macos/scripts/`）stash 保护、变基后原样恢复，未入库。
-- 变基与本地补丁保全（7/7 全部在位）：
-  - `DesktopAttention`：ui-layout lib 验证通过
-  - `ModelSelect downInsideRef`：保留
-  - zstd 解码切片 10ms：`ZSTD_DECODE_YIELD_INTERVAL_MS = 10` 进 persistence-jsonl lib
-  - 30s open ceiling：`OPEN_CEILING_MS = 30_000` 进 session-controller client bundle
-  - `frontend-static` HTML no-store：`cache-control: no-store` 验证通过
-  - `cookieMaxAgeDays: 365`：browser cookie 365 天持久化保持
-  - atomic-write：上游内建
-  - `git rebase dsh-v0.2.1-rc.5` 8 个提交零冲突变基。
-- 验证矩阵：
-  - `pnpm install` 2.5 秒完成。
-  - Host 面：`tsc -b tsconfig.host.json --noCheck` + `tsdown host` 打包成功；`persistence-jsonl` lib 独立产物验证通过。
-  - Client 面：`tsc -b tsconfig.client.json --noCheck --force` + `tsdown client` 全量 bundle 成功。
-  - 单元测试：`vitest run packages/client/connection/tests/browser-auth.host.spec.ts` 10/10 全绿。
-  - 健康体检：`dsh_health_check.py --cron --no-notify` 输出 `✅ dsh 体检干净`（exit 0）。
-  - 空闲判据与平滑重启：经确认近 3 分钟 0 session 写入且无外部网络连接后，执行 `launchctl kickstart -k gui/$(id -u)/com.deepseek.dsh-web` 重启；主力进程平滑切至 PID 84813（CPU 0.4%，RSS 约 271MB）。
-  - 版本与探针校验：`dsh --version` = 0.2.1-rc.5；HTTP 401 探针带 `cache-control: no-store`；`dsh-qr` 输出二维码与 1 年有效远程链接正常。
-
-### 2026-11-02（Markdown UI 增强落地：GitHub Alerts + Mermaid 可视化 + 表格质感）
-- 目标：补齐 DSH 原生 Markdown 渲染器的展示能力，支持标准 GitHub Alerts 语义卡片、Mermaid 架构流程图交互渲染及表格美化，确保流式输出零白屏、零闪烁。
-- 架构裁决：
-  - 放弃外部 MutationObserver DOM 替换（流式打字与 React 18 reconciliation 冲突易报 removeChild 崩溃并存在 FOUC 闪烁）；
-  - 采用 AST 原生组件层方案：在 `packages/client/ui-primitives/src/markdown/render.tsx` 针对 `blockquote` 与 `code (lang=mermaid)` 路由分流，逻辑收敛至独立组件 `AlertBlock` 与 `MermaidBlock`。
-- 实现细节：
-  1. `AlertBlock`：支持 NOTE、TIP、IMPORTANT、WARNING、CAUTION 5 种语义类型；内嵌专属 SVG 图标与主题自适应强调色（--alert-color/--alert-bg）；自动剥离首行前置标记并保留内部完整 Markdown 节点（粗体、代码、链接）；普通引用块 100% 保持原生不变。
-  2. `MermaidBlock`：按需懒加载 `mermaid` 运行时（0 启动开销与包体积膨胀）；流式打字期间显示源码预览与"生成中..."状态保护；流式结束后自动渲染交互式 SVG 并提供 [图表 / 源码] 双模切换及代码复制；内建 Error Boundary，语法错误友好降级至源码视图，坚决不向外抛异常。
-  3. 表格质感：为 `MarkdownText.module.css` 补充隔行微斑马纹（`tr:nth-child(even)`）与圆角包裹。
-- 验证矩阵：
-  - 自动化单测：编写 `alert.client.spec.tsx`（6/6）与 `mermaid.client.spec.tsx`（3/3），连同既有 `markdown.client.spec.tsx`（35/35），合计 44/44 全绿通过。
-  - 构建矩阵：`tsc -b tsconfig.client.json --noCheck`、`tsdown client`、`tsdown host` 打包全部成功。
-  - 补丁保护：`ZSTD_DECODE_YIELD_INTERVAL_MS = 10` 等既有 7 项定制补丁完好。
-  - 提交：`4db6f44343`（feat(ui-primitives): add GitHub Alerts and Mermaid diagrams to MarkdownText）。
-  - 空闲安全保护：执行重启前巡检发现用户正在 `dev-playbook` 运行业务任务，严格恪守“不强杀活跃任务”铁律，暂缓热启，静态产物已就绪。
+- 2026-11-06 · 手机经 Tailscale 访问 8443 卡顿诊断（仅诊断，未改运行态）。结论：手机 peer 无直连端点，全部走 `relay "hkg"`，`tailscale ping` 实测 446–1352ms/包，故 HTTPS+WS 首屏近乎不可用。本机侧 NAT 友好（`UDP: true`、`MappingVariesByDestIP: false`、`1.104.5`），macOS 防火墙关闭、无 exit node。关键嫌疑：Clash Verge（root 跑的 verge-mihomo，utun4/198.18.0.1）把 0.0.0.0/0 拆段全部纳入 TUN，路由表仅 `100.64.0.0/10` 归 tailscale utun7，因此 DERP 探测与 hole-punch 探测都经代理出口——netcheck 显示广东电信出口「最近 DERP = lax 159ms、hkg 210ms」即其指纹。待验证：临时关闭 Clash TUN 后复跑 `tailscale netcheck` + `tailscale ping 100.95.45.42`，若转 direct 且 hkg 降至几十 ms，则在 Clash Merge 配置永久排除 Tailscale（`tun.route-exclude-address: [100.64.0.0/10]` + DERP 直连规则）；若仍 relay，则为手机侧运营商 CGNAT/华为后台冻结，需放行 Tailscale 自启动与后台活动。证据：`tailscale status --json`、`tailscale netcheck`、`netstat -rn -f inet`、`tailscale serve status`（8443→127.0.0.1:3080）。
+- 2026-11-06（续）· 手机 relay 卡顿：已定位并下配置修复，待重载生效。用户确认此前已在 Clash Verge 全局 Merge 放行 Tailscale，但只排了 `100.64.0.0/10`（虚拟网段），**未排除 DERP 中继本体**，实测 `route -n get 103.6.84.152`（hkg）仍为 `utun4/198.18.0.1`，因此 Mac 上报给控制面的公网地址是代理出口，洞永远打不成（peer `Addrs: None`、`Relay: hkg`）；同时 `prepend-rules` 的 `AND,((NETWORK,udp),(DST-PORT,443)),REJECT` 把 DERP-over-UDP 打成 TCP 中继，蜂窝链路上队头阻塞放大卡顿。次要点：Merge 写 `stack: system`，运行时 `/configs` 实际是 `gVisor`（被 UI 覆盖），gVisor 下 DIRECT 不保留源端口，故进程类规则 `PROCESS-NAME,...,DIRECT` 对打洞无效，只有 IP 层 `inet4-route-exclude-address` 可行。改动：`~/Library/Application Support/io.github.clash-verge-rev.clash-verge-rev/profiles/Merge.yaml` 增 6 个 DERP /24（hkg 103.6.84/205.147.105、lax 192.73.244/208.111.40、sfo 192.73.252/208.111.34）到 `inet4-route-exclude-address`，并在 UDP:443 REJECT 之前插入同 6 段的 `IP-CIDR,...,DIRECT,no-resolve` 兜底；DERP 网段取自 `https://controlplane.tailscale.com/derpmap/default`（现网多为 Cloudflare/Hetzner /26，会漂移，必要时需定期刷新）。ruby YAML 校验通过。Verge 无 profile 文件监听（verge.yaml 无 monitor 项），需手动「重启内核/重载配置」；重载后验收：`route -n get 103.6.84.152` 应为 en0、`tailscale netcheck` hkg 降至数十 ms、`tailscale ping 100.95.45.42` 出现 direct、`tailscale status` 手机行不再显示 `relay "hkg"`。手机在同一家用 WiFi（Mac 172.31.20.167/24）却仍无 LAN 直连，`172.31.0.0/16` 本已排除，需继续查 AP 客户端隔离或华为后台冻结 Tailscale UDP。
+- 2026-11-06（再续）· 更正上一条的落点：`profiles.yaml` 中订阅 `RDSCU7KMI5lk` 的 `option.merge: mwwvhzLycUDG`，**订阅级 Merge 在全局 Merge 之后应用且列表整体覆盖**，故先写入全局 `Merge.yaml` 的 6 个 DERP /24 被订阅级文件的 5 条旧排除段压掉，实测用户「重启内核」（verge-mihomo 新 PID 90085，01:26:01，说明重启会重渲染 runtime config）后运行时 `inet4-route-exclude-address` 仍为 5 条、`route get 103.6.84.152` 仍 utun4。已把同样的两处改动落到真正生效的 `profiles/mwwvhzLycUDG.yaml`（排除段 5→11 条；UDP:443 REJECT 之前插 6 条 `IP-CIDR,...,DIRECT,no-resolve`），ruby YAML 校验通过；`Script.js`/`sHm9UT1fjZ75.js` 未触碰 tun/rules，无二次覆盖风险。新增旁证：重启后 `tailscale netcheck` 由 `MappingVariesByDestIP: false / 58.250.132.162:57399` 变为 `true / :1044`，即同一公网 IP 对不同目的地呈现不同端口——mihomo 按目标另开 socket 重发包的指纹，等价于对称 NAT，洞打不成；而 tailscaled 本身稳定绑 `udp *.41641`。待用户再次重启内核后验收：排除段应为 11、`route get` 应转 en0、hkg 延迟应显著下降、`tailscale status` 手机行应脱离 `relay "hkg"`。
+- 2026-11-06（热改结论）· 排除段无法用 mihomo API 热生效：脚本 `.scratch/ts_derp_hotfix.sh` 先快照 `/configs`，再以保留 `device/stack/dns-hijack/auto-route/auto-detect-interface/gso-max-size/inet4-address` 的完整 tun 段 `PUT /configs`（5→11 条），返回 **HTTP 204 但运行时 `inet4-route-exclude-address` 仍为 5 条**，即 verge-mihomo v1.19.32 对 tun 路由排除字段的更新被忽略；脚本已按预案回滚（rollback 204），运行态无残留。结论：磁盘 Merge 改好后**只能靠 Verge 重新渲染 runtime config**（重启内核，或切一次 TUN 开关）才生效。unix socket `/var/run/clash-verge-service/users/501/verge-mihomo.sock` 对本机用户免鉴权，可 GET/PUT，仅作诊断用。
+- 2026-11-06（Magpie 接 DSH）· DSH 增量接入 Magpie 订阅网关：`~/.dsh/profiles/web/cordis.patch.yml` 的 `llm-pi-ai providers` 末尾新增 `magpie` provider（`api: anthropic-messages`、`baseURL: http://127.0.0.1:3425`、`headers: Authorization: Bearer magpie`，参照 `local-mlx` 的 headers 免 apiKeyEnv 先例），暴露 3 模型：`codex/gpt-6.1-sol`(ctx 500k)、`grok/grok-4.7`(ctx 256k，注意网关口径)、`antigravity/gemini-3.8-flash`(ctx 1048576)；`top-zjy`/agent-default-model 零改动，**需 dsh-restart 生效（用户自行定时）**。gateway `/v1/messages` 三模型实测流式+thinking 正常。⚠️ 关键坑：gemini-3.8-flash/-tiered 被 Google **geo-block**（"User location is not supported"，模型级非账号级；同 provider claude 通道不受限）——归因于"美国 F"节点出口 `85.239.239.236/237` 在 Google IP 库判为法国（与 Google 同意页 loc=FR 吻合）；实测 `美国 G`(204.13.155.100 LA)、`美国 A`、`日本 A`(104.28.243.105 CF) 三节点 PASS。处置：Proxy 组暂钉美国 G（当前已可用，store-selected 持久），并在订阅级 Merge `mwwvhzLycUDG.yaml` prepend-rules 顶部钉死 `cloudcode-pa / daily-cloudcode-pa.googleapis.com → 美国 G`，**待用户重启内核生效**（届时 Proxy 组可自由切回低延迟节点）；ruby YAML 校验通过。magpie 侧：codex/grok/zcode 自动检出，antigravity 由 `magpie accounts import antigravity ~/.gemini/jetski-standalone-oauth-token --yes` 复用 CLI 凭证（ac2 zhts2011 小号，Google 有外用封号风险提示，用户接受）；antigravity 目录需 `magpie provider models antigravity` 从 Google 实时拉取（models.dev 精选缺 3.8）；此前曾把 antigravity/opencode/grok 三个 agent 接管后又按用户要求全部 `default` 还原——**本机各 app 保持原生直连，仅 DSH 经 magpie 取订阅**。
+- 2026-11-06（Magpie 红点与对话框缺模型排障）· 两症状同根因，均非 Magpie 网关健康问题（3425 实测免鉴权、chat 正常、模型列表完好）。①红点＝`settings.yaml` 声明 `apiKeyEnv: MAGPIE_GATEWAY_KEY` 而该引用解析不到（`ModelsSection.tsx` `credentialMissing` 分支）；②对话框缺模型＝`llm-pi-ai/adapter.ts:295-304`：`resolveApiKey` 抛 `MISSING_CREDENTIAL` → `listModels` 返回空数组 → `buildModelCatalog` 按 `models.length>0` 过滤整组。**自定义声明路由必须能解析凭据引用，对话框才会出现它的模型。**深层事故：`~/Developer/agent/bin/dsh-grok-token-sync` 旧实现按物理行替换 `GROK_BUILD_ACCESS_TOKEN`，而 credentials-local 把长 JWT 写成多行折叠双引号标量（30–42 行），替换后留下孤立续行 → 整份 `~/.dsh/.credentials.yaml` 非法 → 用户 UI 保存 key 被 `credentials/set` 拒绝（BAD_INDENT line 31）、describe 全挂。处置：删 31–42 孤立块（备份 `.credentials.yaml.bak-20261106`，第 30 行新 token 914 字符完好）；重写 `sync_credentials` 为标量范围感知替换（双/单引号逐字符扫描至闭合、块标量按缩进消费、未闭合即 bail 不写、temp+os.replace 原子写、权限保留），6 例单测绿（`.scratch/test_grok_sync.py`）；向 `refs` 插入 `MAGPIE_GATEWAY_KEY: local`（网关不强制鉴权，占位值仅为可解析；Magpie 若日后启用网关密钥需换真实值），JS yaml 复验 0 错误、宿主日志无 credentials 报错。**教训：外部工具改写 credentials-local 维护的 YAML 必须按标量范围替换，严禁单行文本替换。**另记：cordis.patch.yml 的 `magpie`（anthropic-messages、Bearer 头、待重启生效）与 settings.yaml 的 `magpie`（openai-completions、MAGPIE_GATEWAY_KEY）**同 id 重叠**，重启生效后将由 patch 覆盖注册，二者应择一清理，避免下一个排障谜题。补充定性：`dsh-grok-token-sync` 为用户手搓的自有工具（目的：DSH 借用 Grok OAuth 的 token 保鲜），与 Magpie 无关。Magpie 双卡片设计核实：DSH provider 条目 1:1 绑协议（单 `api:` 字段 + 路由 id 唯一），注册按网关 `native_endpoints` 分组——11 个 antigravity 走 openai-completions、16 个 codex/grok 走 openai-responses；实测交叉调用两端点均 200（网关双向适配，响应可见 `chatcmpl-resp_` 转换痕迹），物理上可合并为单路由，但非原生端点要过一层协议转换、保真度存疑，建议保持两条，界面歧义可改 displayName 消解。
+- 2026-11-06（Magpie 双卡片改名与防回收）· 按用户要求删净 cordis.patch.yml 的 magpie/magpie-responses 双镜像块（备份 `cordis.patch.yml.bak-20261106`），settings.yaml 改名 magpie-gemini（11 completions）与 magpie-gpt/grok（16 responses；id 为合法键名 `magpie-gpt-grok`，斜杠不能进 id）。**重大发现：删 patch 块触发了 magpie 的 reconcile——它认定「用户不再用 magpie 路由」，两次（10:21:39、10:27）把 settings.yaml 整个清成 `{}`**（magpie 二进制串：“magpie no longer gives dsh: a session there fails with no such configured model”）。解法：从备份重建并剥离 magpie 归属标记（`# magpie: points at magpie's local gateway...` 注释行 + 旧 id magpie/magpie-responses），条目转为纯用户所有，60 秒观察未再被回收（27 模型全在）。重建脚本 `.scratch/rebuild_dsh_settings.py`（幂等可重放）。知会：老会话若钉在旧 id magpie 会回落默认，需重选；今后若在 magpie GUI 重新接管 DSH，magpie 只会写它自己的旧命名两条，届时删掉用户自有这两条以免三卡并存。`MAGPIE_GATEWAY_KEY: local` 凭据保留，红点应转绿。
+- 2026-11-06（验收 09:11）· DERP 排除已生效并实测。生效路径：夜间未手动干预，运行时 `inet4-route-exclude-address` 由 5 → 11 条（`route -n get 103.6.84.152` 转为 `en0`），推断由订阅 `option.update_interval: 1440` 的定时刷新重渲染触发；再次确认「重启内核」不重渲染、只有「更新/编辑保存订阅」才重渲染。机制验证三件套：mihomo `GET /connections` 60 条活动连接中命中 DERP 网段 **0 条**；`new contact via=derp` 由昨夜 329 次/小时降至 11 次/20 分钟（约 20 倍）；`CreateEndpoint error …:8443 connection was refused` 近 20 分钟 **0 次**；`MappingVariesByDestIP` 回到 false，观测公网地址 `58.250.132.162:54246`（即 tailscaled 真实 NAT 映射，端口漂移问题消失）。但延迟未降：`tailscale netcheck` hkg 207.9ms、lax 166ms，`tailscale ping 100.95.45.42` 仍 `via DERP(hkg)` 423–466ms、`direct connection not established`。根因转为运营商国际出口：`traceroute 103.6.84.152` 前 4 跳均为广东电信（172.31.20.1 → 172.31.200.3 → 58.250.132.161 → 120.80.145.29，3–5ms），第 6 跳进入 219.158.6.245（联通 169 国际骨干，34ms），说明广东电信到香港 DERP 走的是绕行国际出口，纯网络路径就要 ~200ms，与本机代理无关。09:11 时段手机大概率已离开家用 WiFi，蜂窝 CGNAT 下打洞失败属预期；Mac 无公网 IPv6（`en0` 仅 fe80 链路本地，Clash `ipv6: false`），故 IPv6 直连路径也不可用。后续可选根治：①手机回家用 WiFi 复验 LAN direct（配置障碍已清）；②国内 VPS 自建 DERP（预期中继 RTT 降到数十 ms）；③向电信开通并转发 IPv6（两端公网 v6 时打洞成功率最高），需同时放开 Clash `ipv6` 与 TUN v6 路由。
+- 2026-11-06 · Threadflow 看板明细无法收起修复：根因是 `Card` 点击只会 `setSelected(thread.id)`（再点同卡值不变、Detail 常驻展开），且 Detail 头部无关闭入口。改为点击已选卡片 toggle 取消选中，Detail 标题行新增「收起」按钮（`onClose: () => setSelected(null)`）；client.js 内联 en/zh 词典与 locale/*.json 同步补 `collapse`／`collapseHelp`。`node --check` 通过、插件回归 50/50 绿。生效核对：插件经 `~/.dsh/profiles/web/node_modules/@local/threadflow` 软链由 Host 从磁盘实时 serve，组合行 rev 已更新为 fc5e26e7b42b、旧/伪造 rev 返回 404，serve 的 bundle 内三处修改齐全；未动 host 端 index.js 与主力进程，浏览器刷新看板页即加载新 client（bundle 头为 immutable 一年，但按 rev 分 key，刷新拿到新 rev URL）。界面交互效果待用户现场刷新确认。
+- 2026-11-06（Threadflow 续）· 按用户建议把明细从内联展开改为居中浮框：新增 `Overlay`（position:fixed 遮罩 + `role=dialog` + 内部滚动，`.tf-detail` 在浮层内 max-height 限高），收起途径=点遮罩（mousedown 且 target===currentTarget 才关，避免面板内选择文字拖出误关）、Esc（焦点在 INPUT/TEXTAREA/SELECT 时不触发）、「收起」按钮；已选卡片 toggle 保留为兜底（threadMissing 空态时仍可取消）。移除 Detail 的 scrollIntoView。`collapseHelp` 文案改为提示点外部/Esc。50 项回归绿、`node --check` 绿；serve 实测索引行 rev 随内容每次重算（单插件行 fce1ffa0f640，伪造旧 rev 404），bundle 含 Overlay/closeDetail/tf-overlay 全套；README 同名小节已更新。待用户刷新页面现场验收浮框视觉。
+- 2026-11-06（Threadflow 再续）· 按用户反馈继续改 UI：①删除旧内联占位框（selectThread/threadMissing 不再渲染，effect 自动清失效选中）；②同列 ≥2 卡默认折叠成牌堆（`.tf-deck` 伪元素露层 + 右上张数角标，顶卡可点直弹浮框，Card onClick 加 stopPropagation），点牌堆或列头数字按钮（`aria-expanded`）展开为 `.tf-fan` 横向卡排，收起走列头；③左右滑动评估：触控板/触摸原生 overflow-x+snap；鼠标纵滚轮因 React 17+ wheel passive 无法 preventDefault，改 `Fan` 组件 ref 上挂非 passive 监听换算 scrollLeft，且边缘不吞事件保留链式滚动；鼠标单键拖拽与点击难区分，按用户"太难就 pass"暂缓。词典补 deckExpand/deckCollapse（内联+JSON 双份）。注意：本轮首次 CSS/en 词典两处 edit 块格式错误未执行，已按锚点重放并用 grep 标记复审齐全。`node --check` 绿、回归 50/50 绿；serve 实测新 rev=b3cc12941734 bundle 含 tf-deck/Fan/deckExpand。视觉效果待用户刷新验收。
+- 2026-11-06 · Threadflow 参考用户叠图示例再次调整：去除底部两条伪元素与角标，改为主卡后方最多两张真实标题预览错位旋转露边（不可交互、aria-hidden），右侧独立「› 展开 N」按钮；展开后列头显示「收起卡片」，主卡继续直接打开详情。列最小宽度统一 300px，为主卡与侧边按钮留空间；同步中英文词典并修正此前 JSON 的旧 collapseHelp 文案。语法检查及现有 50 项 Node 回归通过；这些测试不覆盖视觉，尚未浏览器现场验收。本轮未改 Host 或重启服务。
+- 2026-11-06 · Threadflow 用户现场发现 hover 透视与切卡缺失：显式覆盖 `.tf-card:hover:not(:disabled)` 保持 base 实色底，仅用边框阴影反馈；Deck 新增上一张/下一张循环切换及当前位置计数，按 id 保存当前卡。主卡单击延迟350ms打开详情、双击取消计时并展开卡组；切卡卸载清计时，键盘激活即时打开。新增 tests/client-deck.test.js 4项（单双击互斥、键盘/卸载、左右切换/重排、hover样式契约）均通过及语法通过，未重复运行未变的后端50项。调用复盘工具确认此前语法/后端测试不能证明UI视觉。当前桌面停留会话界面，未刷新/操作看板做现场验收；不宣称已验证悬停截图。
+- 2026-11-06 · Threadflow 卡片固定尺寸：用户反馈切卡时卡面忽大忽小。`.tf-card` 改固定 320px 高 + 六行定轨 grid（标题3行/状态/问题4行/来源2行/工单/时间），`-webkit-line-clamp` 截断长文本，溢出 hidden，问题/来源行无条件占位；去掉 deck 的 min-height:220px 残留。完整内容仍在浮框详情查看。补第5项交互测试（固定高度+行夹契约）。语法绿、全量 55 项测试绿；serve 实测新 rev=f55d5eff4597 bundle 含全部改动。视觉效果待用户刷新确认。
+- 2026-11-06 · Threadflow 切卡动画：点「下一张」旧卡向左滑出并淡出消融（旋转-4deg，ease-in .24s），新卡从右侧滑入（ease-out .24s）；「上一张」反向。实现为 Deck 内 transition 状态+旧卡 ghost 残影（absolute 覆盖、pointer-events:none、aria-hidden），260ms 定时清除；支持 `prefers-reduced-motion` 直接关动画。CSS 因前卡外包 `.tf-deck-anim` 同步调整选择器（ghost 也保阴影）。测试台 hooks 升级为多槽位（per-render 重置），新增2项测试（出/入场方向与 ghost 生命周期、keyframes 与减弱动效契约）；全量 57 项绿、语法绿；serve 新 rev=ebe09f633dc2 含全部改动。动画观感待用户刷新确认。
+- 2026-11-06 · Threadflow 切卡方向反转：用户反馈箭头方向与动效感官相反。确认是内容流惯例（轮播：next=内容左移）与直接操纵直觉（箭头=把当前卡往该方向拨开）的模型差异；牌堆视觉下采用后者。改为点「›」旧卡向右拨开离场（tf-out-right）、「‹」向左（tf-out-left），新卡不再横穿，统一从牌堆原位前移浮现（tf-in-forward：translateY(8px)+scale(.96)→归位，.22s ease-out），消除两卡相向穿越。测试断言同步反转（out-right/out-left + in-forward），57 项绿、语法绿；serve 实测 bundle 含 tf-in-forward、旧 tf-in-right/left 已清零。方向感待用户刷新确认。
+- 2026-11-06 · 会话收藏 v0.5.0：面板滚动记忆、当前会话行标记、标题栏最左返回按钮（回钩箭头），以及插件侧自动定位（程序化点宿主准星按钮，补丁丢失则静默降级）。宿主 WorkspaceBrowser auto-reveal 尝试按用户"稳定优先"要求全撤回（jsdom 无 CSS 全局曾打红 24 测试）；顺手对齐 11-04 漏改的 reveal 测试断言，ui-workspace 471/471 绿。serve rev=6c5be9558a38 已含新代码，视觉待用户刷新确认。[明细](local-ledger/session-favorites.md#v0-5-0)
+- 2026-11-06（Threadflow 角色模型绑定）· 按用户决定：评估与工单执行两端先都钉 `top-zjy/deepseek-v4-pro-0813`，随时可改且只影响新开会话；绑定不可用时留人工改回可用模型的口子。实现：新增 `models.js`（`provider/model` 规范化、`models.json` 运行时覆盖层、`llm.listProviders/listModels/resolveModelInfo` 校验、30s 模型目录缓存、旧会话迁移）；`index.js` 的 `ensure()` 统一「会话已绑定模型 → 当前角色绑定 → DSH 默认」，create/resume 前校验，成功后把模型持久化为线程 `sessionModel` 与工单 `sessionModel`，每次 attempt 记录 `model`；`set_model`/`rebind_session` 仅本机看板人工可调，`rebind_session` 对活 Agent 先 dispose 再 resume，其他入口持有的会话显式拒绝；不可用时显式失败（含角色与路由），线程/工单留 `modelError` 并在看板给「重绑本会话模型」按钮，不静默回落。API：GET 增 `models`（绑定/来源/默认/目录），build=0.2.3-models；`node --test` 72 项绿（新增 10 项 models、2 项 client）。生效：经插件管理器对 `include:threadflow` 关/开后 3080 GET 返回新 build；历史 7 个会话（4 线程+3 工单）迁移为当时的 DSH 默认 `openai-codex/gpt-6-astra`，续跑路由与旧行为一致；实测非法模型被拒并给出可选列表、follow-default 与恢复绑定往返成功、关闭线程重绑被拒，models.json 已写入两端钉值。未发起真实模型回合，未改全局默认；浏览器刷新后「模型」区与重绑按钮可见。证据：`/Users/zjy/Developer/agent/dsh/plugins/threadflow/models.js`、`index.js`、`store.js`、`client.js`、`cordis.patch.yml`、`tests/models.test.js`。
+- 2026-11-06 · 模型额度插件由 grok-quota 升级为通用 model-quota v0.2.0：多模型自适应，新增 Magpie Gemini（本地直读 `~/.config/magpie/quotas.json` 提取 Antigravity Google AI Pro 的 5小时与7天窗口配额），保留 Grok 周限额与兼容路由。输入栏 order 14，6/6 单测绿、live slot 与 HTTP 接口已实测生效。[明细](local-ledger/model-quota.md#v0-2-0)
+- 2026-11-06 · model-quota 数据显示口径调整：用户反馈 Gemini 配额弹窗中显示的 12.3%、29.2%（已用量）改成剩余的值。`magpie.js` 的 `formatWindow` 计算并下发 `remainingPercent`（100 - used），`client.js` 对应更新为展示剩余百分比（86.1%、70.4%、100%）。单元测试更新并全量通过，实时接口已验证。
+- 2026-11-06 · model-quota 修复 Magpie 下 Grok 模型被误判为 Gemini：DSH 中多模型共用 `magpie-gemini` 路由（包含 `grok/grok-4.7` 与 `antigravity/gemini-3.8-flash`）。新增 `resolveQuotaTarget(provider, model)` 细粒度判决逻辑：模型名包含 `grok` 时精准归入 Grok 目标，入口展示「周限额」并拉取 Grok 周池配额；仅在模型为 gemini/antigravity 时展示「Gemini 额度」。切模型时自动收起面板并清空旧视图，单元测试 8/8 全绿。
+- 2026-11-06 · 会话收藏 v0.6.0：收藏列表支持拖拽上下排序，脱离时间排序。每行增 `⠿` 手柄，垂直拖动带高亮指示线松手重排，水平向右拖仍为移出收藏；Host 增 `order: string[]` 字段并支持 `reorder` 多端同步；快速切换器同步遵循关注顺序。[明细](local-ledger/session-favorites.md#v0-6-0)

@@ -255,8 +255,12 @@ export type WorkspaceBrowserInjected = {
   ) => Promise<{ items: readonly SessionSearchResultItem[]; hasMore: boolean }>
   /** Maximum number of merged rows rendered for one search. */
   searchResultLimit: number
-  /** Open the Session rename dialog (a row title double-click); the rename action entry raises the same request. */
+  /** Open the Session rename dialog (fallback when no inline commit hop is provided); the rename action
+   * entry always raises this request. */
   requestSessionRename: (sessionId: SessionId, currentTitle: string) => void
+  /** LOCAL PATCH 2026-11-03: commit a row-title inline rename (double-click edits in place); without it
+   * double-click falls back to requestSessionRename. */
+  renameSession?: ((sessionId: SessionId, title: string) => Promise<void>) | undefined
   /** Tell the user an archived row cannot be opened (a click on it). */
   notifyArchivedNotOpenable: () => void
   /** Rename a Host Workspace (rejects on name conflict; resolves on durability). */

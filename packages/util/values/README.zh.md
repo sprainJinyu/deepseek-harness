@@ -5,7 +5,7 @@ kind: "package-library"
 
 # @deepseek-ai/dsh-util-values
 
-[English](README.md) | 中文
+[English](node_modules/@deepseek-ai/cordis/node_modules/@standard-schema/spec/README.md) | 中文
 
 ## 概述
 

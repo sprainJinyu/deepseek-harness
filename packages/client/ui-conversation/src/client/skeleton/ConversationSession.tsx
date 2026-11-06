@@ -1,6 +1,6 @@
 /** Strict per-session header/body content inserted into the resident conversation layout. */
 
-import { useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import clsx from 'clsx'
 import { Button, IconEllipsisOutlineRegular, Menu, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SessionListState, SessionSummary } from '@deepseek-ai/dsh-api-session-controller/client'
@@ -92,6 +92,69 @@ function deriveAncestry(list: SessionListState, id: SessionId): readonly Breadcr
   return chain
 }
 
+/** Current crumb: double-click edits the title in place. Enter or blur commits. */
+function CurrentTitleCrumb({
+  summary, renameSession, label,
+}: {
+  readonly summary: Breadcrumb
+  readonly renameSession: ((sessionId: SessionId, title: string) => Promise<void>) | undefined
+  readonly label: string
+}) {
+  const [draft, setDraft] = useState<string | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const composingRef = useRef(false)
+  const editing = draft !== null
+  useEffect(() => {
+    if (!editing) return
+    inputRef.current?.focus()
+    inputRef.current?.select()
+  }, [editing])
+  const commit = (): void => {
+    if (draft === null || renameSession === undefined) return
+    const trimmed = draft.trim()
+    setDraft(null)
+    if (trimmed === '' || trimmed === summary.displayTitle) return
+    renameSession(summary.id, trimmed).catch(() => { setDraft(trimmed) })
+  }
+  if (draft !== null) {
+    return (
+      <input
+        ref={inputRef}
+        className={clsx(css.crumb, summary.subagent && css.crumbSubagent, css.crumbCurrent, css.crumbRename)}
+        type="text"
+        value={draft}
+        aria-label={label}
+        onClick={(e) => { e.stopPropagation() }}
+        onDoubleClick={(e) => { e.stopPropagation() }}
+        onPointerDown={(e) => { e.stopPropagation() }}
+        onChange={(e) => { setDraft(e.target.value) }}
+        onBlur={commit}
+        onCompositionStart={() => { composingRef.current = true }}
+        onCompositionEnd={() => { composingRef.current = false }}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.key === 'Escape') { e.preventDefault(); setDraft(null); return }
+          if (e.key === 'Enter' && !composingRef.current) { e.preventDefault(); commit() }
+        }}
+      />
+    )
+  }
+  return (
+    <span
+      className={clsx(css.crumb, summary.subagent && css.crumbSubagent, css.crumbCurrent)}
+      title={renameSession === undefined ? undefined : label}
+      onDoubleClick={(e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        if (renameSession === undefined) return
+        setDraft(summary.displayTitle)
+      }}
+    >
+      {summary.displayTitle}
+    </span>
+  )
+}
+
 function equalBreadcrumbs(left: readonly Breadcrumb[], right: readonly Breadcrumb[]): boolean {
   return left.length === right.length
     && left.every((item, index) => {
@@ -107,7 +170,7 @@ function equalBreadcrumbs(left: readonly Breadcrumb[], right: readonly Breadcrum
  */
 export function ConversationSessionHeader({
   sessionId, hideChrome, useSessions, useConversationViews, useStore,
-  renderSlot, open, selectView, setPinned, t, useEntryPins, useEntryActions,
+  renderSlot, open, renameSession, selectView, setPinned, t, useEntryPins, useEntryActions,
 }: ConversationSessionHeaderProps) {
   const tabs = useConversationViews(value => value)
   const selectedId = useStore(s => s.view)
@@ -156,9 +219,7 @@ export function ConversationSessionHeader({
                   // base.css) and leave the title inert for dragging too.
                   const title = last
                     ? (
-                      <span className={clsx(css.crumb, summary.subagent && css.crumbSubagent, css.crumbCurrent)}>
-                        {summary.displayTitle}
-                      </span>
+                      <CurrentTitleCrumb summary={summary} renameSession={renameSession} label={t('session.rename')} />
                     )
                     : (
                       <button

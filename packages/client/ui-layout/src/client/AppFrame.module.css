@@ -214,6 +214,19 @@
   -webkit-app-region: no-drag;
 }
 
+/* Narrow web: the seat replaces the hidden rail, so it starts where the
+   sidebar's own strip starts (12px, the darwin-fullscreen inset) — there are
+   no traffic lights to clear. The published clearance covers the two 28px
+   controls and their gaps (12 + 28 + 8 + 28 + 8), which the conversation
+   header and entry pages consume exactly as on the desktop platforms. */
+.frame[data-narrow][data-sidebar-collapsed] {
+  --dsh-frame-leading-clearance: 84px;
+}
+
+.frame[data-narrow] .leadingSeat {
+  left: 12px;
+}
+
 /* Drag handles are frame children (columns clip overflow): an 8px hit strip
    centered on the column border via inline left, above column content. No
    handle draws a visible pill: the details column was the only one that did,

@@ -446,6 +446,14 @@ export function apply(ctx: Context, config: Config = Config({})): void {
       hooks: { conversationViews, entryPins: viewPins.unpinned, entryActions: viewActions },
       setPinned: viewPins.setPinned,
       open: (id) => { workspaceNavigation.openSession(id) },
+      renameSession: async (id, title) => {
+        const result = await sessions.using(
+          id,
+          { source: 'workspaceOperation' },
+          reference => reference.binding.session.rename(title),
+        )
+        if (!result.ok) throw new Error(result.error.message)
+      },
       selectView: (view) => {
         activateView(sessionId, view)
         actions.setView(view)

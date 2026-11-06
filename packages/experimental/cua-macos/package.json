@@ -83,6 +83,6 @@
     "@deepseek-ai/cordis-plugin-timer": "workspace:~"
   },
   "scripts": {
-    "build:native": "swift build --package-path native --configuration release"
+    "build:native": "swift build --package-path native --configuration release && ./scripts/sign-native.sh"
   }
 }

@@ -643,10 +643,16 @@ describe('ui-workspace apply', () => {
 
     // The browser raises the same rename request from a title double-click,
     // restores from its search results, and carries none of the row verbs itself.
+    // LOCAL PATCH 2026-11-03: the browser now also carries the inline-rename
+    // commit hop (the row's double-click editor); it must reach the same
+    // Session face as the dialog's hop. requestSessionRename stays wired for
+    // the menu/shortcut dialog.
     const browser = faceOf(b.slots.entries('sidebar.workspaces')[0]!) as WorkspaceBrowserInjected
     browser.requestSessionRename('session' as never, 'Row title')
     expect(dialog.hooks.renameRequest.getSnapshot()).toEqual({ sessionId: 'session', currentTitle: 'Row title' })
-    for (const verb of ['forkSession', 'archiveSession', 'pinSession', 'unpinSession', 'renameSession', 'undoArchive', 'showArchived']) {
+    await browser.renameSession?.('session' as never, 'inline renamed')
+    expect(b.renameSession).toHaveBeenCalledWith('inline renamed')
+    for (const verb of ['forkSession', 'archiveSession', 'pinSession', 'unpinSession', 'undoArchive', 'showArchived']) {
       expect(browser).not.toHaveProperty(verb)
     }
     await browser.unarchiveSession('session' as never)
