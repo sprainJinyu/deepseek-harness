@@ -189,7 +189,7 @@ export function AppFrame({
   // web frame trades the rail for the seat handle too: on a phone the 56px
   // column would squeeze the centre for a handful of icons whose hover
   // affordances touch input cannot reach.
-  const windowsTitlebar = document.documentElement.hasAttribute('data-windows-titlebar')
+  const darwin = document.documentElement.dataset.platform === 'darwin'
   const collapsedWidth = drawer || darwin || windowsTitlebar ? 0 : SIDEBAR_COLLAPSED
   // Opening on a narrow frame collapses the left sidebar. Eligibility must
   // include that space before the occupant's first shown report arrives.

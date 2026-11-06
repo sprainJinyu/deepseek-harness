@@ -13,6 +13,11 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+declare module '@deepseek-ai/dsh-api-session-controller/client' {
+  interface SessionReferenceSourceMap {
+    conversationOperation: unknown
+  }
+}
 import type { ShortcutCommandId, ShortcutFixedCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { UiConversation } from './conversation/assembly.ts'
 import { UserText, PlainUserText, SessionReference } from './user-text/UserText.tsx'
@@ -455,7 +460,7 @@ export function apply(ctx: Context, config: Config = Config({})): void {
       renameSession: async (id, title) => {
         const result = await sessions.using(
           id,
-          { source: 'workspaceOperation' },
+          { source: 'conversationOperation' },
           reference => reference.binding.session.rename(title),
         )
         if (!result.ok) throw new Error(result.error.message)
