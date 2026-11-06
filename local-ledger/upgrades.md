@@ -134,3 +134,33 @@
   - 健康体检：`dsh_health_check.py --cron --no-notify` 输出 `✅ dsh 体检干净`（exit 0）。
   - 空闲判据与平滑重启：经确认近 3 分钟 0 session 写入且无外部网络连接后，执行 `launchctl kickstart -k gui/$(id -u)/com.deepseek.dsh-web` 重启；主力进程平滑切至 PID 84813（CPU 0.4%，RSS 约 271MB）。
   - 版本与探针校验：`dsh --version` = 0.2.1-rc.5；HTTP 401 探针带 `cache-control: no-store`；`dsh-qr` 输出二维码与 1 年有效远程链接正常。
+
+<a id="v0-2-2-rc-1"></a>
+
+## 2026-11-06（平滑升级至 v0.2.2-rc.1 并全量守护本地定制特性与插件）
+- 目标：合并官方最新大版本候选版 `dsh-v0.2.2-rc.1`（合入 7013 个提交，引擎要求升级至 Node >= 24.9.0），全量守护 17 项定制特性与插件。
+- 升级前置整理与防灾快照：
+  1. 快照分支：`backup/pre-upgrade-v0.2.2-rc.1`（commit `6355a6ba6d`）。
+  2. 运行配置镜像：`~/.dsh.bak-20261106`（rsync 排除 node_modules 和 sessions）。
+  3. 本地定制工作区变更固化提交（commit `b56210f8b1`）。
+- 冲突解决与本地补丁保全：
+  - 合并 `dsh-v0.2.2-rc.1`，无损解决 11 处文件冲突并保留本地增强：
+    - `DesktopAttention` macOS Dock 徽标与关注通知
+    - AlertBlock / MermaidBlock 渲染与样式
+    - 会话行内双击重命名与工作区定位
+    - frontend-static HTML no-store 缓存策略
+    - 多语言字典（conversation / workspace）parity 对齐补齐
+- 依赖与编译：
+  - mise 环境锁定 Node 24（`v24.22.2`），`package.json` 引擎满足；
+  - `pnpm install` 顺利完成全量 396 个 workspace 项目安装；
+  - `pnpm build` 10/10 门禁全绿通过（native addon、Typert、host compiler、Host bundle、Desktop bundle、host aggregate check、client compiler、Client bundle、Web build、client aggregate check 全部 PASS）。
+- 自动化测试回归：
+  - UI 模块测试：`packages/client/ui-primitives/`、`packages/client/ui-layout/`、`packages/client/ui-workspace/` 共 107 个测试文件、2564 个用例 **100% 全绿**；
+  - 核心业务插件 Threadflow：112/112 单测全绿；
+  - 模型配额插件 Model Quota：8/8 单测全绿。
+- 服务运行与端点探针：
+  - `/opt/homebrew/bin/dsh` 包装器已对齐使用 Node 24 启动；
+  - `launchctl kickstart -k gui/$(id -u)/com.deepseek.dsh-web` 重启顺利；
+  - 探针验证：`dsh --version` = `0.2.2-rc.1`；
+  - 接口验证：HTTP 3080 端口存活，`session-favorites/stars`、`model-quota`、`threadflow/api` 接口均正常响应；官方 API Key 加载 2 个模型成功。
+

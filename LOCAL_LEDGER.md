@@ -5,7 +5,7 @@
 
 ## 1. 本机入口
 
-- 源码与 CLI：本仓库是个人 fork，入口为 `/opt/homebrew/bin/dsh`，由 mise 的 Node 22 运行。
+- 源码与 CLI：本仓库是个人 fork，入口为 `/opt/homebrew/bin/dsh`，由 mise 的 Node 24 运行。
 - Web：launchd `com.deepseek.dsh-web`，配置在 `~/Library/LaunchAgents/com.deepseek.dsh-web.plist`，入口 `~/.local/bin/dsh-web-service`，本地端口 3080。
 - 桌面：`/Applications/DeepSeek Harness.app`，原生 WKWebView 加载本机 Web 服务。
 - 日志与会话：`~/logs/dsh/dsh-web.log`、`~/.dsh/sessions/`。会话格式的历史更正见 [v4 活动检查](local-ledger/service-incidents.md#oct26-followup)。
@@ -73,6 +73,13 @@
 - 2026-10-29 · 分析场景重复编译与退出码复核。[明细](local-ledger/dev-playbook-integration.md#compile-review)
 
 ### 2026-11
+
+- 2026-11-06 · 升级至 v0.2.2-rc.1 并全量守护本地定制特性与插件。[明细](local-ledger/upgrades.md#v0-2-2-rc-1)
+  - 平滑合并官方最新大版本候选版 `dsh-v0.2.2-rc.1`（合入 7013 个提交），环境升级锁定 Node 24（`v24.22.2`）。
+  - 无损保留 17 项插件与本地定制：AlertBlock / MermaidBlock 渲染、macOS Dock 关注徽标（`DesktopAttention`）、会话行内重命名、工作区跳转定位、会话收藏（`session-favorites` v0.6.0）、模型额度（`model-quota` v0.2.0）、Threadflow（build=0.2.6-gate-feedback）等。
+  - 双模型网关保持完好：官方 DeepSeek API Key 成功载入 2 个模型，公司私仓与 Magpie 网关 100% 连通。
+  - 测试与构建验证：生产构建 10/10 门禁全通；UI 模块 107/107 文件（2564/2564 用例）全绿；Threadflow 112/112 单测全绿；Model Quota 8/8 单测全绿。
+  - 服务平滑热重启成功，`dsh --version` = `0.2.2-rc.1`，各插件扩展端点与 Web 服务 100% 存活。
 
 - 2026-11-05 · Threadflow 评估会话创建与配置只读核对：Host 经 `engine.kick → dispatch → driver.ensure → agents.create/resume → agent.followup` 唤醒，一线程复用一个独立 session；创建/冷恢复显式读取 `agentDefaultModel.currentSelection()`，已有内存 Agent 直接复用，不从触发主会话继承模型。当前 3080 API 返回默认 `openai-codex / gpt-6.1-sol / medium`、build `0.1.0-review1`，两条线程 waiting；这仅证明当前默认配置，不证明已有会话实际模型。preset 的 complete persona、关闭 runtime context，配合 tools.restrict 和 Host guard 仅放行 read/submit；本轮未新起模型、未改插件或运行配置。证据：`/Users/zjy/Developer/agent/dsh/plugins/threadflow/index.js`、`engine.js`、`cordis.patch.yml`。
 
