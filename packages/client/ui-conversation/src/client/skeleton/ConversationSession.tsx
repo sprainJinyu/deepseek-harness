@@ -170,7 +170,7 @@ function equalBreadcrumbs(left: readonly Breadcrumb[], right: readonly Breadcrum
  */
 export function ConversationSessionHeader({
   sessionId, hideChrome, useSessions, useConversationViews, useStore,
-  renderSlot, open, useContextMenu, renameSession, selectView, setPinned, t, useEntryPins, useEntryActions,
+  renderSlot, renderFactorySlot, open, useContextMenu, renameSession, selectView, setPinned, t, useEntryPins, useEntryActions,
 }: ConversationSessionHeaderProps) {
   const { getTriggerProps } = useContextMenu()
   const tabs = useConversationViews(value => value)
@@ -225,7 +225,7 @@ export function ConversationSessionHeader({
                     : (
                       <button
                         type="button"
-                        className={clsx(css.crumb, summary.subagent && css.crumbSubagent)}
+                        className={css.crumb}
                         onClick={() => { open(summary.id) }}
                       >
                         {summary.displayTitle}
@@ -269,6 +269,10 @@ export function ConversationSessionHeader({
             </div>
             <div className={css.headerUtilities}>
               {renderSlot('conversation.session.header.utilities', {})}
+              {renderFactorySlot('contextMenu.button', {
+                target: { kind: 'sessionHeader', value: { sessionId } },
+                label: t('header.more'), className: css.headerMenuButton, size: 'sm',
+              })}
             </div>
           </>
         )}
