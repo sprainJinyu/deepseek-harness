@@ -2,7 +2,35 @@
 
 [返回本机 dsh 台账](../LOCAL_LEDGER.md)
 
+<a id="v0-3-0"></a>
+
+## 2026-11-13（v0.3.0：Magpie 下 DeepSeek 的 DS 额度入口，指标为剩余量）
+- **需求**：给 Magpie 的 DS 模型加一个像 Gemini 一样的额度入口，展示的指标为剩余量。
+- **口径**：仅支持 `opencode-go/deepseek-*`（当前 DSH 默认模型 `magpie-gemini / opencode-go/deepseek-v4.1-flash`）。`top-zjy/*` 是共享账户余额（当前为负数），不代表该模型可用额度，按用户判断不展示，仍返回 `unsupported_model`。
+- **实现**：
+  - `resolveQuotaTarget` 新增 `'opencode-go'` 目标：provider 以 `magpie` 开头且 model 含 `deepseek`，上游前缀为 `opencode-go/`；client 侧同名函数同步。
+  - `presentMagpieDeepSeekQuota`：从 `quotas.json` 的 `opencode-go/plan*` 提取 windows，映射 5 hours/7 days/Month → 5小时/7天/本月，下发 `usedPercent` 与 `remainingPercent`。
+  - `index.js` 新增分支；`client.js` 新增 `magpie-ds` 面板（`5小时 剩余 91%` + 重置倒计时）与「DS 额度」入口文案、错误态与中英文案。
+- **验证**：
+  - `npm run check:syntax` 通过；`npm test` 11/11 通过（新增 opencode-go 窗口换算、缺失计划、top-zjy 不再命中 等断言）。
+  - 插件管理器关/开 `@local/model-quota` 重挂后：`/model-quota?provider=magpie-gemini&model=opencode-go/deepseek-v4.1-flash` 返回 `type=magpie-ds`，剩余 91%/97%/99%；`top-zjy/deepseek-v4.1-flash-1017` 400 `unsupported_model`；Gemini 接口与 `/model-quota/default` 正常。
+  - 3080 实际 serve 的 `@local/model-quota/client.js`（rev=51d30a1c8c10）已含 `magpie-ds` 代码；浏览器刷新后生效。
+
 以下为本机台账记录。日期、命令、结论与验证状态保留记录当时的语境。
+
+<a id="v0-2-1"></a>
+
+## 2026-11-09（model-quota 修复 Magpie 下 DeepSeek 等非 Gemini/Grok 模型误显 Gemini 额度）
+- **现象**：用户在会话选择器中选择 Magpie 代理的 DeepSeek 模型（如 `DeepSeek V4.1 Flash 1017 · top-zjy`，provider 为 `magpie-anthropic`）时，输入栏左侧错误出现「Gemini 额度」入口。
+- **根因**：`resolveQuotaTarget(provider, model)` 在 `client.js` 与 `magpie.js` 中包含 `if (p.includes('gemini') || p.startsWith('magpie')) return 'gemini'`，将所有 `magpie*` 开头的通道全部默认回退为 Gemini。
+- **修复方案**：
+  - 收紧目标判断逻辑：仅当 `model` 名明确包含 `gemini` 或 `antigravity`，或 `!model` 且 `provider` 包含 `gemini` 时才归入 `gemini`；
+  - 移除 `p.startsWith('magpie')` 宽泛匹配，DeepSeek / Kimi / Qwen / Codex 等模型精准返回 `null`，客户端组件自动隐藏（`return null`），不显示多余入口。
+- **验证**：
+  - `npm run check:syntax` 5/5 通过；
+  - `npm test` 8/8 通过（覆盖 DeepSeek、Kimi、Qwen、Codex 等模型断言）；
+  - `plugin_manager set_bundle` 重新挂载后，Host 端实测 `/model-quota?provider=magpie-anthropic&model=top-zjy/deepseek-v4.1-flash-1017` 正确返回 400 `unsupported_model`；
+  - Gemini（`antigravity/gemini-3.8-flash`）与 Grok（`grok/grok-4.7`）接口保持正常返回。
 
 <a id="v0-2-0"></a>
 

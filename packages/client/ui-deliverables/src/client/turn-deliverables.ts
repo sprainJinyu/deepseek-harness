@@ -267,6 +267,19 @@ export function presentedForClosing(owner: TurnTailOwnerProps): PresentedPath[] 
 export { basename } from '../presented.ts'
 
 /**
+ * One name spelling for mention matching: full-width CJK brackets and their
+ * ASCII siblings become one character. Prose and a recorded path can differ
+ * only in which bracket form the author typed; everything else still compares
+ * exactly, so two files differing by `[]` versus `【】` are not confused by
+ * accident — they collide exactly as `[]` versus `[]` would.
+ * @param value - An authored token or one recorded path basename.
+ * @returns The value with `【】` folded to `[]`.
+ */
+function foldedBrackets(value: string): string {
+  return value.replace(/【/g, '[').replace(/】/g, ']')
+}
+
+/**
  * Resolves inline-code references against one turn's produced or delivered
  * paths and explicit mutation arguments. A reference resolves only when every
  * exact or basename match identifies one target. Ambiguous and unknown tokens stay inert.
@@ -277,6 +290,14 @@ export { basename } from '../presented.ts'
  * @param getFileTriggerProps - optional gesture bindings for the resolved original path.
  * @returns The resolver MarkdownText consumes; the full path rides `title`,
  * the same disambiguator the row's chips carry.
+ *
+ * A token is matched against the recorded basename twice on purpose. A path
+ * narrated in closing prose may be `…【生产问题】…md` while the author wrote it
+ * as `…[生产问题]…md` (ASCII brackets in a Markdown label, the full-width form
+ * in the recorded path): per policy b, bare brackets become `\[ \]` inline-code
+ * runs, the link label keeps them as text, so the two spellings never meet on
+ * the string itself. The metadata form compares both sides with link brackets
+ * folded to one shape.
  */
 export function producedFileMentions(
   paths: readonly string[],
@@ -287,7 +308,11 @@ export function producedFileMentions(
 ): MarkdownFileMentions {
   return {
     resolve(value) {
+      const folded = foldedBrackets(value)
       const matches = new Set(paths.filter(path => path === value || basename(path) === value))
+      for (const path of paths) {
+        if (foldedBrackets(basename(path)) === folded) matches.add(path)
+      }
       for (const operation of operations) {
         if (operation.argumentPath === value) matches.add(operation.path)
       }

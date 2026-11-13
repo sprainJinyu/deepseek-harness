@@ -4,6 +4,26 @@
 
 以下为本机台账记录。日期、命令、结论与验证状态保留记录当时的语境。
 
+<a id="nov08-threadflow-client-boot"></a>
+
+## 2026-11-08 Threadflow 客户端启动失败
+
+- 用户截图为 Harness 的 Failed to load plugins，失败条目 `@local/threadflow`。14:04 更新的 `~/Developer/agent/dsh/plugins/threadflow/client.js` 在 apply 第 52 行执行 `api = ctx`，但同一函数后面才 `let api = null`；完整模块激活复现 `ReferenceError: Cannot access 'api' before initialization`。既有组件测试截取函数片段，未执行完整 factory/apply，不能覆盖此启动缺陷。
+- 修复：apply 开始时直接 `const api = ctx`，删除后置声明；同时把文件末尾引用不存在的 `state`、`setDetailThread`、`act` 的裸导航监听移入 Board effect，使用当前 data/selected 生命周期，并提供工单定位属性及短暂高亮。关闭意图仅打开既有确认界面，不直接触发业务关闭。Host/index.js 及其他 Agent 的业务实现保持不动。
+- 验证：新增 `tests/client-boot.test.js` 的 3 项完整启动／桌面卸载／导航回归，先在修复前复现失败，再修复通过；Threadflow 全部 155 项 Node 测试通过，日志 `~/Developer/agent/.scratch/threadflow-tests-20261108.log`，node --check 通过。认证 HTTP 检查确认 live bundle 已服务修复后的代码。
+- 桌面实测：原生 App 原先停在失败页，经 Cmd+R 恢复 DSH 主界面，点击「线程看板」正常显示 5 条线程／1 条待人工。只刷新客户端，未重启服务、采集任务、批准工单或修改业务状态。修改前备份 `~/Developer/agent/.scratch/threadflow-client-before-boot-fix-20261108.js`。
+
+<a id="nov07-session-26adace7"></a>
+
+## 2026-11-07 思考字段工具标记泄露与重复生成
+
+- 会话 `session-26adace7-ef3b-4de0-b942-849df61ce605`，第 57 回合第 3 步（00:27:31–00:39:02），`top-zjy/deepseek-v4.1-flash-1017`，pi-ai `anthropic-messages`。seq5641 仅含 reasoning，353,936 字符；上游 usage 报 outputTokens=128,000、stopReason=length，随后 seq5643 turn/end=max-tokens。
+- 异常演化：正常思考之后，从字符偏移 3208 出现 DSML calls/invoke/parameter 文本；随后混入 begin-of-sentence、普通 invoke/parameter/antml 结束标签；`</parameter>` 共出现 24,275 次。模型在 reasoning 中模拟工具调用，未产生可执行 tool-call。
+- 36,532 个 reasoning 流增量拼接后与落盘正文逐字相同。前一条工具结果 seq5638 是正常 Markdown 文档摘录。此前可见 message/content 中没有同一 `</parameter>` 字面量。SDK thinking_delta 与 DSH adapter 均按增量转发，无生成这些标签的逻辑；强证据指向上游返回内容异常，而非前端重复显示或 shell 异常回显。
+- 根因边界：可以确认工具协议样式文本进入思考字段后发生重复退化；不能据此断言转发服务解析器损坏。DeepSeek 官方 DeepInfer 文档明确区分 DSML 特殊 token 与普通 token 拼出的相同字面量；后者可以合法保留为普通文本。模型退化、转发层模板/解析问题仍需原始 SSE 与上游请求日志区分；本次未保存到事发原始 HTTP/SSE，未做昂贵的大上下文重放。
+- 证据摘要 `.scratch/session-26adace7-evidence.json`，探针 `.scratch/inspect-26adace7.ts`，摘要 `.scratch/session-26adace7-digest.txt`。未改会话、模型配置或运行代码，未重启服务。
+- 官方参考：https://github.com/deepseek-ai/DeepInfer/blob/main/doc/inference_deployment_qa.md （DeepSeek Recipe / Output parsing）。
+
 <a id="sep24-session-diagnostics"></a>
 
 ## 2026-09-24 会话排查与后续问题
@@ -75,3 +95,22 @@
 - 触发内容来源：该次 GitHub API 用单关键词“灵动岛”搜索、按 stars 排序，结果混入不相关的政治宣传仓库及描述；原样打印进工具结果后进入持久历史。可确认 seq84 的第二段搜索结果是本次对照中的触发区，尚未逐条定位具体仓库或词语，也不能确定审核由转发商还是其上游模型平台执行。
 - 因果链：宽泛外部检索 → 无关内容进入 seq84 工具结果 → 后续模型输入内容审核拒绝 → 历史保留导致“继续”复发；同源换模型也复现。无需重启服务或清空所有会话。恢复可用新会话携带相关已核实摘要，原会话保留作证据；检索侧应先限定名称／描述／主题并只展开相关候选，错误展示侧应保留上游具体原因。
 - 本次共 14 个小输出对照请求，未执行模型返回的任何工具调用，未改原会话及运行配置。脚本与响应为 `.scratch/dsh-session-750358/{probe,replay,isolate,confirm}*`。
+
+
+<a id="nov08-remote-login-validation"></a>
+### 2026-11-08 Remote 登录提示误导
+
+- 本机 `ds-harness-remote@0.6.3` 已安装；只读 status 显示 Host `authorized=false`、`online=false`、`ACCOUNT_AUTH_REQUIRED`。公开 OAuth providers 正常返回，当前版本与插件报告的 latest 均为 0.6.3。
+- 用户截图账户框填写用户名；向 `https://dsh.r2049.cn/api/v1/auth/login` 提交该 email 字段且不提交密码的校验探针，HTTP 422 / INVALID_MESSAGE，details.fields 明确返回 `body.email: Value error, 邮箱格式不正确`。未使用或读取用户密码，未发起实际账号认证。
+- 客户端 connectionErrorMessage 将全部 INVALID_MESSAGE 映射为“Server 返回了无效的控制消息。”，掩盖输入校验问题。截图这次的输入错误已明确；未捕获原点击完整响应，不能据此排除改用邮箱后的其他授权问题。建议使用注册邮箱或扫码，之后核对 Host 授权上线。
+- 审阅安装脚本但未执行：Mac 已有插件，无需重复 sudo 安装；sudo 可能选到 root HOME/profile，不能用于修复当前账户输入。此次未改插件、凭据或服务状态。
+
+
+<a id="nov09-remote-go-upgrade"></a>
+### 2026-11-09 Remote 0.6.4 升级与 DSH Go 手机安装准备
+
+- 用户最初要求卸载Remote后安装DSH Go，解释手机端与Mac插件为配套关系后，用户明确选择保留升级Remote并扫码配对。已执行 dsh plugin --profile web add -w ds-harness-remote@0.6.4。
+- 检查发现Remote不在profile启用清单、control路由405；按保留升级授权，在package.json的dsh.profile.bundles恢复单条ds-harness-remote（无重复），默认server为dsh.r2049.cn。原package备份位于agent/.scratch/web-profile-package-before-remote-enable-20261109.json。
+- 启用期间Node日志出现result.second断言，launchd自动恢复；新进程启动完成前HTTP服务已监听但最新launch token尚未输出，旧token返回401。启动完成后当前token登录成功。未手工kickstart，未新建或发送会话。断言的具体原因未单独定位。
+- 当前control/status报告currentVersion=0.6.4、Host online=true、authorized=true；原生桌面刷新可正常显示会话及Remote弹窗，0台客户端。手机安装／最终配对尚未完成，不可写成已连接。
+- 官方DSH Go v1.0.14 arm64 APK校验SHA256为0a2e2496db46ce4956eaaa313a80edfa226846b040bac2bbfc56cb3081381c84。曾下载Mac校验，用户指出应手机直接下载；已说明该步骤多余并清理Mac APK。手机须用户自行安装，选远程主机；待用户安装完成再生成短期配对码。未生成新的配对、未确认设备。

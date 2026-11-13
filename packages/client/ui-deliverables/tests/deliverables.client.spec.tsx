@@ -228,6 +228,25 @@ describe('produced-file Turn data', () => {
     expect(selectProducedFiles(tailOwner(undefined, 9, () => {}, 2))).toBeNull()
   })
 
+  it('matches a labelled token whose brackets the author typed another way', () => {
+    // The recorded name holds full-width brackets; a `[name](path)` label keeps ASCII ones.
+    const path = '/project/261110-【生产问题】小结.md'
+    const opened = vi.fn()
+    const mentions = producedFileMentions([path], opened, target => target)
+    expect(mentions.resolve('261110-【生产问题】小结.md')).toBeDefined()
+    mentions.resolve('261110-[生产问题]小结.md')?.open()
+    expect(opened).toHaveBeenCalledWith(path)
+    expect(mentions.resolve('261110-(生产问题)小结.md')).toBeUndefined()
+  })
+
+  it('leaves a bracket-folded token inert when two delivered files fold to one name', () => {
+    const opened = vi.fn()
+    const mentions = producedFileMentions(['/project/【头条】.md', '/project/[头条].md'], opened, target => target)
+    expect(mentions.resolve('[头条].md')).toBeUndefined()
+    mentions.resolve('/project/[头条].md')?.open()
+    expect(opened).toHaveBeenCalledWith('/project/[头条].md')
+  })
+
   it('includes mutations that settle after the closing reply', () => {
     const value = assembler([
       at(1, 'turn/start', { turn: 1 }),
