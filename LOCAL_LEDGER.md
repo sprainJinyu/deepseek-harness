@@ -20,6 +20,11 @@
 
 ## 3. 变更记录
 
+- 2026-11-14 · 修复 ops-dispatch (dsh-workbench) 工具守卫兼容性故障（根治所有工具被切断拦截）：
+  - 现象：会话内任何工具调用（bash、read、write、web_fetch、cordis_inspect）均在 Host 层被拒绝拦截。
+  - 根因：DSH 升级至 0.2.2-rc 后，Agent Teams 子系统正式重构入 `packages/team/agent-team`，废弃了旧版实验性 `ctx.agentTeams.tryMembership(agent)` 方法（改由 `ctx.subagents` 管理）；挂载的本地插件 `@local/dsh-ops-dispatch`（`plugins/dsh-workbench/index.js:378`）在全局 `ctx.tools.guard` 中裸调该方法，导致每次工具前置鉴权抛出 `TypeError: ctx.agentTeams.tryMembership is not a function` 熔断拦截。
+  - 修复：安全兼容探测 `tryMembership`，无该方法时平滑对齐现代 `ctx.subagents.rootOf` 与普通根会话判定；`compat.test.mjs` 24/24 单测全绿，平滑热重载后所有工具调用全面恢复。
+
 - 2026-11-14 · 升级至 v0.2.2-rc.3 并全量守护本地定制特性与插件生态。[明细](local-ledger/upgrades.md#v0-2-2-rc-3)
   - 平滑合并官方最新发布候选版 `dsh-v0.2.2-rc.3`（合入 12860 个提交，commit `7fa1cc2c41`），锁定 Node 24（`v24.22.2`）构建环境。
   - 无损解决 5 处 UI 核心冲突，100% 保留自研定制特性：AlertBlock/MermaidBlock 渲染管道、`DesktopAttention` macOS Dock 提醒、会话双击行内重命名与工作区定位。
