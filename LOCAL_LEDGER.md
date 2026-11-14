@@ -20,6 +20,11 @@
 
 ## 3. 变更记录
 
+- 2026-11-14 · 按用户指示正式下线 `@local/dsh-ops-dispatch` 插件：
+  - 从 `~/.dsh/profiles/web/package.json` 的 `bundles` 与 `dependencies` 中彻底移除；
+  - 清理 `node_modules/@local/dsh-ops-dispatch` 软链；
+  - 重载 DSH Web 服务生效，Host 运行环境进一步轻量纯粹化。
+
 - 2026-11-14 · 修复 ops-dispatch (dsh-workbench) 工具守卫兼容性故障（根治所有工具被切断拦截）：
   - 现象：会话内任何工具调用（bash、read、write、web_fetch、cordis_inspect）均在 Host 层被拒绝拦截。
   - 根因：DSH 升级至 0.2.2-rc 后，Agent Teams 子系统正式重构入 `packages/team/agent-team`，废弃了旧版实验性 `ctx.agentTeams.tryMembership(agent)` 方法（改由 `ctx.subagents` 管理）；挂载的本地插件 `@local/dsh-ops-dispatch`（`plugins/dsh-workbench/index.js:378`）在全局 `ctx.tools.guard` 中裸调该方法，导致每次工具前置鉴权抛出 `TypeError: ctx.agentTeams.tryMembership is not a function` 熔断拦截。
