@@ -20,6 +20,12 @@
 
 ## 3. 变更记录
 
+- 2026-11-14 · 升级至 v0.2.2-rc.3 并全量守护本地定制特性与插件生态。[明细](local-ledger/upgrades.md#v0-2-2-rc-3)
+  - 平滑合并官方最新发布候选版 `dsh-v0.2.2-rc.3`（合入 12860 个提交，commit `7fa1cc2c41`），锁定 Node 24（`v24.22.2`）构建环境。
+  - 无损解决 5 处 UI 核心冲突，100% 保留自研定制特性：AlertBlock/MermaidBlock 渲染管道、`DesktopAttention` macOS Dock 提醒、会话双击行内重命名与工作区定位。
+  - 全量构建与测试全绿：生产构建 10/10 门禁全通；UI Primitives 2069/2069 用例全绿；Threadflow 184/184 用例全绿；Model Quota 10/10 单测全绿；Vision Link 27/27 用例全绿。
+  - 三方插件对齐升级 `dsh-codex-subscription@3.2.15`；平滑重启后 `dsh --version` = `0.2.2-rc.3`，HTTP 3080 服务及 17 项插件全部健康常驻，零错误零降级。
+
 - 2026-11-13 · model-quota 新增 Magpie 下 DeepSeek 的「DS 额度」入口（指标=剩余量）：仅 `opencode-go/deepseek-*` 走 OpenCode Go 计划窗口（5小时/7天/月），本地直读 `~/.config/magpie/quotas.json`，下发 `remainingPercent`（100−已用）并在输入栏 order 14 展示；按用户判断去掉 `top-zjy/*`（共享账户余额，非该模型可用额度）。11/11 单测与语法检查通过，插件管理器重挂后实测 `/model-quota?provider=magpie-gemini&model=opencode-go/deepseek-v4.1-flash` 返回 91/97/99% 剩余，top-zjy 仍 400 `unsupported_model`，Gemini 与默认模型接口无回归。详见 [明细](local-ledger/model-quota.md#v0-3-0)。
 
 - 2026-11-10 · Threadflow V2 两个真实只读用例已推进到 review；Codex 补充 work_read.dependencyResults，向汇总工单提供显式前置工单完整四行结果。针对性验证1/1及插件构建通过，实际插件管理页重新加载生效，未重启全局服务。图谱三工单 completed，滔米搜索一工单 completed，均保留人工复核、不结案；报告的索引迁移与故障运行版本推断尚待核实。详见[验收交互文档](/Users/zjy/Developer/personal/wiki-note/dsh-superagent/方案设计/验收交互文档.md)。用户要求现阶段只测必要主流程，中断人工重触发，不扩展极端场景或自愈。

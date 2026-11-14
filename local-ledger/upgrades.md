@@ -164,3 +164,33 @@
   - 探针验证：`dsh --version` = `0.2.2-rc.1`；
   - 接口验证：HTTP 3080 端口存活，`session-favorites/stars`、`model-quota`、`threadflow/api` 接口均正常响应；官方 API Key 加载 2 个模型成功。
 
+<a id="v0-2-2-rc-3"></a>
+
+## 2026-11-14（平滑升级至 v0.2.2-rc.3 并全量守护本地定制特性与插件生态）
+- 目标：合并官方最新发布候选版 `dsh-v0.2.2-rc.3`（合入 12860 个提交，包含模型选择器思考等级控制、官网对话导入能力与底层性能调优），全量守护 17 项定制特性与插件生态。
+- 升级前置整理与防灾快照：
+  1. 固化本地未入库改动：CJK 括号折叠支持 `foldedBrackets` 与 ledger 更新（commit `4a3bf258ca`）。
+  2. 安全备份分支：`backup/before-rc-3-upgrade`。
+  3. 用户运行态与持久化镜像：`rsync -av --exclude="node_modules" --exclude=".git" /Users/zjy/.dsh/ /Users/zjy/.dsh.bak-20261113/`。
+- 冲突解决与本地补丁保全：
+  - 合并 `dsh-v0.2.2-rc.3`（commit `7fa1cc2c41`），平复 5 处关键文件冲突：
+    - `packages/client/ui-primitives/src/index.ts`：同时导出本地 AlertBlock / MermaidBlock 与官方新增的 FenceCodeBlock / FenceMathBlock；
+    - `packages/client/ui-primitives/src/markdown/render.tsx`：将 AlertBlock 与 MermaidBlock 挂载入官方新版 `MarkdownFenceSeat` 渲染管道；
+    - `packages/client/ui-conversation/src/client/skeleton/ConversationSession.tsx`：保留 `CurrentTitleCrumb` 双击原地重命名特性，并合入官方 `renderFactorySlot`；
+    - `packages/client/ui-workspace/src/client/rows/Rows.tsx`：保留 `onRenameCommit` 双击重命名逻辑与官方上下文菜单槽位；
+    - `packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx`：串联 `onSessionRenameCommit` 与官方 `renderFactorySlot`。
+- 依赖与生产构建：
+  - mise 环境锁定 Node 24（`v24.22.2`）；
+  - `mise exec -- pnpm install` 顺利拉取新依赖（包含新增的 `@deepseek-ai/libreoffice-kit-darwin-arm64@0.2.3`）；
+  - `mise exec -- pnpm build`：10/10 门禁全绿通过（Native Addon、Typert、Host compiler、Host bundle、Desktop bundle、Host check、Client compiler、Client bundle、Web build、Client check 全部 PASS，耗时 94.61s，输出 499 client artifacts）。
+- 自动化测试回归：
+  - UI 模块测试：`packages/client/ui-primitives/` 共 90 个测试文件、2069/2069 项测试 **100% 全绿**（含 `alert.client.spec.tsx` 6/6、`mermaid.client.spec.tsx` 3/3）；
+  - 核心业务插件 Threadflow：184/184 单测全绿；
+  - 模型配额插件 Model Quota：10/10 单测全绿；
+  - 多模态插件 Vision Link (v1.2.6)：27/27 测试全绿。
+- 三方插件版本对齐与服务平滑生效：
+  - 识别 `dsh-codex-subscription@3.2.5` 对 DSH 0.2.2-rc.3 的 peer 约束，执行 `dsh plugin --profile web add dsh-codex-subscription@3.2.15` 平滑升级；
+  - `launchctl kickstart -k gui/$(id -u)/com.deepseek.dsh-web` 重启守护；
+  - 探针验证：`dsh --version` = `0.2.2-rc.3`；HTTP 3080 端口存活；
+  - 日志核验：`~/logs/dsh/dsh-web.log` 干净，所有插件（threadflow-v2、session-favorites、usage-stats、dsh-session-grove、archive-retention、dsh-vision-link、dsh-codex-subscription）均以正常生命周期载入，零跳过告警；官方 API Key 加载 2 个模型成功。
+
