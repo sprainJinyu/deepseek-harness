@@ -60,3 +60,19 @@
 ## 2026-11-06（后续：reveal 断言对齐 + 自动定位改插件侧）
 - `workspace-browser.client.spec.tsx` 的 reveal 断言对齐本节已发布行为（`{block:'center', inline:'nearest'}`），修掉上面那次改 center 时漏更断言造成的长红；ui-workspace 471/471 恢复绿。
 - 同日"WorkspaceBrowser 自动 reveal"尝试按用户稳定性要求全撤（jsdom 无 `CSS` 全局曾打红 24 测试）；自动定位改由 session-favorites 插件程序化点本准星按钮实现（补丁丢失则静默降级），见 [session-favorites v0.5.0](session-favorites.md#v0-5-0)。准星按钮本体与 reveal 机制保持不变。
+
+<a id="nov05-workspace-brief"></a>
+
+## 2026-11-05 · 右侧栏工作区摘要插件 @local/workspace-brief
+
+- 目录取会话工作目录，Git 只读已登记工作区内的仓库；`/Users/zjy/Developer/agent` 当时不是 Git 仓库。源码在 `~/Developer/agent/dsh/plugins/workspace-brief`。
+
+## 2026-11-17 · 右侧栏能打开「仓库根相对」的文件链接（ui-chat，未提交）
+
+- 现象：会话 cwd 在 `agents/prod-troubleshooting`，回复里的仓根相对链接（`0-需求方案设计讨论/业务能力/商品搜索/粗排机制与词频量级缺陷.md`）点开右侧栏报「文件不存在，可能已被移动或删除」，而文件就在 dev-playbook 仓根。
+- 根因：`packages/client/ui-chat/src/client/apply.ts` 的 `openFile` 只按会话工作目录拼绝对路径（`resolveWorkspacePath(current ?? cwd, path)`）；宿主 `workspaceFiles.stat/read` 按该 Session 的 workspaceRoot 解析，没有向上查找。模型按仓库约定写的是仓根相对路径，cwd 却在子目录 → ENOENT。
+- 改动：`src/client/file-path.ts` 新增 `locateSessionFile`（先按原解析结果 stat；缺失则从工作目录起逐级向上 ≤3 层试同一相对尾段，命中用 `stat` 返回的、已解析 symlink 的绝对路径；全不命中回退原路径，保留原「文件不存在」提示）与 `workspaceFileStat(files, sessionId)`（拒绝/异常按不存在处理）。`apply.ts` 的 `openFile` 改为 await 该定位；命名空间用 `ctx.inject(['remote.workspaceFiles'], scope => …)` 拿，**不写进插件根 inject**。
+- 踩坑（对应用户当场看到的报错）：第一版图省事写成 `ctx.get('remote')?.workspaceFiles`，页面弹出「无法打开文件：cannot get property "remote.workspaceFiles" without inject」——`remote` 是反射代理，访问 `remote.<ns>` 子服务必须在该 fiber 的 inject 里，`ctx.get` 绕不过守卫；改成把 `remote.workspaceFiles` 放进插件根 `inject` 又会让未挂载该命名空间的部署与测试夹具整体 mount 失败（ui-chat 单测一次红 43 条）。最终用 `ctx.inject` 子作用域：有就启用祖先搜索，没有就保持原行为。
+- 验证：`tests/file-path.client.spec.ts` 7/7（存在即用、跨两层祖先命中、近祖先优先、全不命中回退、深度上限、绝对外部路径不动、无 cwd 不动）；`apply-inject` 新增「finds a link written against the tree root above the working directory」走真实 `openFile` 接线（17/17，断言 stat 依次试 cwd、父、仓根，最终以 `dsh-resource://file/session/root-1/notes/a.md` 打开）；`chat-apply` 15/15（不提供该命名空间时行为与改前一致）；`tsc -b tsconfig.client.json` 通过；`tsdown` 重打包 `lib/client.js` 后 rev 由 `185497eedca3` → `0643c3ef4f81`（第一版）→ `25b3172f50b3`（最终版），用启动 token 取最终 rev 的 bundle 逐字确认运行中宿主已在发 `workspaceFileStat(files, sessionId)` 版本，无需重启守护。`apps/web` 重打包后主 chunk hash 未变——ui-chat 是运行期按包加载，没打进 shell。
+- 未闭环：真实点击由用户刷新后确认（浏览器手势不在命令行内；第一版已确认会在运行时抛守卫错误，说明「bundle 已更新」不等于「行为已正确」）。`apps/web/dist` 改前备份在 `/tmp/dsh-web-dist-backup-114018`。
+- 顺带限制：`fileImages.resourceAddress`（Markdown 图片）仍按 cwd 绝对化，同场景的图片路径未纳入本次修复。

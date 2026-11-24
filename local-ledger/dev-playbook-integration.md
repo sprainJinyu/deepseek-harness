@@ -65,3 +65,27 @@
 - 重复调用未硬停：13 组原样重复 bash（最坏同参数 10 次）、同查询 0 命中重试 20 次；宿主仅注入 inbox 警告（"consecutive_calls: 5/8"）未拦截。tools.guard 10-28 台账已修 execution.arguments 字段，本次真实会话仍未硬停，需再验证真实执行拦截链路。
 - 工具诊断性缺口：code_search.search 把未知参数 count:15 静默拼进查询串 → 0 命中连试 4 次；read_branch_code 输出无总行数／窗口／截断元信息 → 同文件同参数 10 连读；会话开局 prd-* 场景 skill 未注册（场景技能自动发现修复未落到该实例，或启动未挂 dsh-skills.patch.yml）。
 - 复盘报告＋四向提案（工具/SOP/短路/记忆，待人工拍板）：dev-playbook/ops/07-架构与知识/案例复盘/2026-11-03-DSH商家券补同步会话43分钟复盘.md。本轮未改任何前台规则、DSH 源码与运行态。
+
+<a id="nov14-ops-dispatch-retire"></a>
+
+## 2026-11-14 · 下线 @local/dsh-ops-dispatch 插件
+
+- 从 `~/.dsh/profiles/web/package.json` 的 `bundles` 与 `dependencies` 中彻底移除；
+- 清理 `node_modules/@local/dsh-ops-dispatch` 软链；
+- 重载 DSH Web 服务生效，Host 运行环境进一步轻量纯粹化。
+
+<a id="nov14-ops-dispatch-guard"></a>
+
+## 2026-11-14 · 修复 ops-dispatch 工具守卫兼容性故障
+
+- 现象：会话内任何工具调用（bash、read、write、web_fetch、cordis_inspect）均在 Host 层被拒绝拦截。
+- 根因：DSH 升级至 0.2.2-rc 后，Agent Teams 子系统正式重构入 `packages/team/agent-team`，废弃了旧版实验性 `ctx.agentTeams.tryMembership(agent)` 方法（改由 `ctx.subagents` 管理）；挂载的本地插件 `@local/dsh-ops-dispatch`（`plugins/dsh-workbench/index.js:378`）在全局 `ctx.tools.guard` 中裸调该方法，导致每次工具前置鉴权抛出 `TypeError: ctx.agentTeams.tryMembership is not a function` 熔断拦截。
+- 修复：安全兼容探测 `tryMembership`，无该方法时平滑对齐现代 `ctx.subagents.rootOf` 与普通根会话判定；`compat.test.mjs` 24/24 单测全绿，平滑热重载后所有工具调用全面恢复。
+
+<a id="oct28-scenario-workspace"></a>
+
+## 2026-10-28 · 生产／测试场景工作区调研
+
+  - 本机 skill-filesystem 以最近 .git 为项目根，缺 Git 时使用 cwd；普通仓库子目录不会自动隔离根技能。用户希望同时支持 DSH、Codex、反重力，当前建议同级场景工作目录，公共场景定义与工具仍维护在 dev-playbook。
+  - ops-dispatch 的 inWorkbench 目前只匹配 dev-playbook 及子目录；若后续创建同级场景，须明确登记范围或验证公共规则加载，不能假定已继承委派提示／旧专员检查。此次仅调研记录，未改 profile、插件代码、主力进程或模型配置。
+  - 方案与待验收项：dev-playbook/ops/07-架构与知识/场景工作区方案.md。

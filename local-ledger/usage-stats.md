@@ -32,7 +32,7 @@
 - **教训（可复用）**：客户端 `t()` 传参必须是**对象** `t('key', { s: '...' })`；收藏插件当年全部用 `t(unit).replace('{n}', v)` 手写替换，正是因为这个坑（当时没总结，这次反推源码才实锤）。宿主 `ctx.logger` 不落 web.log，客户端面板崩溃只能靠浏览器 console / CDP eval 取证。
 - **修复**：0.1.1 —— ① 三处改传对象；② 面板外套 `UsageBoundary` 错误边界（渲染异常只显示占位文字，不再把 occupant 带走；console.error 落浏览器控制台）；③ PanelIcon 点击改为**仅 active 时收起**（展开交给宿主铁路按钮），消除自己与宿主按钮两次切换的「开了立刻关」竞态。
 - **验证**：Chrome 新开标签实测 —— KPI（382 会话 / 3.97B tok / ¥1694.02 / 本月 ¥73.24）、时间线 70 段、模型归账、382 行会话表、CPU 仪表（进程 2.3% / 系统 24.5% / RSS 195MiB / 负载 6.04 / 运行 22h31m）全部渲染；截图 `/Users/zjy/Developer/agent/.scratch/usage-panel-after-fix.png`。
-- **用户端生效**：client 模块按内容哈希分 rev，link 包改动经 client-hmr 热推，**刷新页面即可**（桌面 WKWebView 若状态恢复旧页需 ⌘R 或新窗口，见 [桌面载入历史排查](service-incidents.md#sep24-session-diagnostics)）。
+- **用户端生效**：client 模块按内容哈希分 rev，link 包改动经 client-hmr 热推，**刷新页面即可**（桌面 WKWebView 若状态恢复旧页需 ⌘R 或新窗口，见 [桌面载入历史排查](archive/2026-09/service-incidents.md#sep24-session-diagnostics)）。
 
 <a id="v0-1-2"></a>
 

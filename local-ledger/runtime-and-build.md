@@ -79,45 +79,7 @@ g. 空闲重启守护的安全判据：近 3 分钟无 journal 写入 且 守护
 
 <a id="mobile-access"></a>
 
-## 2026-10-10（手机移动端远程访问方案落地与 365 天持久免密改造）
-- 目标：实现手机全天候随身远程访问 DSH，且保留原生 PWA 全屏沉浸体验；解决重复扫码/登录问题。
-- 本地改动：
-  1. `packages/client/connection/src/index.ts`：将 `cookieMaxAgeDays` 默认值与回退值由 30 天扩展为 365 天（1 年）。
-  2. `packages/bundle/web-app/cordis.patch.yml`：在 connection 行显式注入 `cookieMaxAgeDays: 365`。
-  3. `/Users/zjy/.local/bin/dsh-web-service`：启动参数追加 `--trusted-host zjy-mac-mini.tailebb7f8.ts.net --trusted-host zjy-mac-mini.tailebb7f8.ts.net:3080 --trusted-host 100.67.109.28 --trusted-host 100.67.109.28:3080`，放行 Tailscale 域名与私网 IP 穿透 `/api` 安全栅栏。
-  4. 网络基础设施：配置 Tailscale Serve 监听 8443 反代至 `127.0.0.1:3080`（`https://zjy-mac-mini.tailebb7f8.ts.net:8443`），由 Tailscale 自动托管 Let's Encrypt 证书并终结 TLS，满足移动端 PWA 安装全屏必需的 HTTPS 契约。
-  5. 沉淀全局通用工具：`dsh-qr`（存放在 `~/Developer/agent/bin/dsh-qr`，软链至 `/opt/homebrew/bin/dsh-qr`），自动提取日志最新 token、生成 Tailscale 与局域网 URL，并直接在终端输出 ANSI 二维码供手机相机扫码。
-- 验证矩阵：
-  - `browser-auth.host.spec.ts` 6/6 单测全部绿标。
-  - curl 实测 `https://zjy-mac-mini.tailebb7f8.ts.net:8443/?token=...` 返回 303 并签发 `Max-Age=31536000`（精确 1 年）持久 Cookie。
-  - curl 携带 Cookie 请求返回 HTTP/2 200，API 栅栏正常放行。
+## 移动端与远程访问
 
-
-<a id="nov08-mobile-access-recheck"></a>
-## 2026-11-08 手机远程替代方案复核
-
-- Remote 云端账密注册需邀请码，改查现有 Tailscale + DSH Web，未安装新软件或改动服务。
-- 实时 `tailscale status --json`：BackendState=Running，Mac 在线、Health 无告警；现有 Android/华为设备记录当时离线。`serve status` 仍保留 HTTPS :8443 → 127.0.0.1:3080；443 转发其他服务，不能省略端口。
-- 通过既有 HTTPS 域名实测：匿名401，当前 DSH token 登录303，签发 Max-Age=31536000 cookie；带 cookie 首页200且有插件 bundles；带 Origin 的只读插件控制接口200 / ok=true；同 Cookie/Origin 的 /api/remote.mux WebSocket 握手成功。未创建/变更会话或触发模型请求。
-- 探针保存在 agent/.scratch/check-dsh-tailscale.mjs 和 check-dsh-tailscale-ws.cjs，不输出 token/cookie。手机蜂窝网络、实际输入与后台恢复尚未实测，不能把本机验证写成手机全链路验收。
-- 官方文档确认 iOS/Android 同时只能启用一个 VPN；Tailscale Personal 当前限非商业使用，工作用途需另核套餐。RustDesk 可用设备ID/密码公共服务器方式（Mac需屏幕录制/辅助功能权限），属于整个桌面控制；Cloudflare 固定域名 Tunnel 需账户/域名，Quick Tunnel 适合临时测试。未部署这些替代方案。
-
-### 2026-11-08 20:38 手机真实链路出现异常
-
-- 用户启用华为手机 Tailscale 后，手机 Online=true/Active=true，已有字节交换；位于其他地方 Wi-Fi，用户明确页面报连接断开或超时。
-- 两轮 tailscale ping：前轮出现两次超时，随后 DERP(hkg) 529/561ms；第二轮持续 DERP(hkg)，约569–1368ms，CLI明确 direct connection not established。已证实当时真实链路中继与高延迟，尚不能单凭 ping 判定浏览器超时唯一原因。
-- 本机认证 WebSocket 再测成功。主页面两大插件合集包解压7.32MB+4.92MB，gzip估算约1.76MB+0.96MB；不是两个独立插件，也未证实大包导致全部故障。现有静态包 gzip、immutable缓存已启用，不应盲目删除插件。
-- Clash当前生成配置已存在Tailscale进程、41641/3478与100.64/10直连规则；未据此保证所有流量正确，也未修改全局网络或重启DSH。下一步让手机切蜂窝网络作A/B，对比是否建立直连和页面结果。
-
-- 用户切到蜂窝网络后仍 loading。切换后第二轮4次 tailscale ping全部超时（20:41）；手机状态仍在线、CurAddr为空、Relay=hkg。14秒内TxBytes约1,681,068→1,782,156（累计计数，仅供趋势，不等于网页有效吞吐）。要求再用favicon.svg轻资源区分纯通道失败和DSH启动失败。尚未修复，不应把Tailscale建议写成已解决。
-
-- 用户确认同域名 favicon.svg 也持续加载/超时。进一步检查：手机路由100.64/10指向Tailscale utun7；Clash实际运行API显示tun排除100.64/10，未看到Tailscale被代理连接；不能仅凭配置宣称全面排除冲突。
-- 为隔离DNS/TLS，临时新增 `tailscale serve --bg --http=18080 http://127.0.0.1:3080`，仅tailnet可达，无Funnel；Mac访问 http://100.67.109.28:18080/ 约2ms收到404（测试只看是否返回文字，不作认证成功依据）。已请用户手机测试，不要求输入凭据。原443/8443转发未变。测试后应执行 `tailscale serve --http=18080 off` 移除该临时入口。
-
-- 用户手机访问IP:18080很快收到404；访问同端口域名时报告浏览器“联通性网站测试成功，网络连接正常，网站暂无响应”。这不是DSH成功响应，证据指向域名访问路径（DNS或浏览器行为），尚未证明DNS为唯一根因；此前仅凭中继延迟归因不足。临时18080入口已关闭，原443/8443保留。后续需在手机确认Tailscale DNS与浏览器，Mac端不能代改手机设置。
-
-### 手机启动插件负载复核
-
-- 用户观察手机偶尔加载出来、刷新又无响应，提出插件/内容过多假设。首页真实src/href中3个插件合集共引用89个模块（不等同89个独立功能插件，可能包含重复/bootstrap），其中两包解压7,315,712及4,920,665字节，gzip估算1,764,667及964,404字节。4秒间隔两次首页插件URL一致；响应immutable一年缓存，未发现该短窗口内rev持续变化。
-- 当前源码packages/client/web/src/boot.ts等待prefetchImmediateTier、bootClient后才mountClient；boot-client.ts为所有manifest.plugins创建/启动entries，await loader.await后审计全部active。存在插件导入/初始化阻塞首屏的机制，但源码机制及Mac侧体积测量不等于定位手机单一根因。手机缓存命中、JS执行/长任务、失败请求与具体插件耗时仍缺证据。
-- 未删除插件、改profile或重启。建议下一步手机启动阶段诊断与客户端精简A/B，保留现有服务端工具及会话；暂不把购买中继作为已证实修复。
+已拆成独立主题文件：[mobile-access.md](mobile-access.md)（含 Tailscale Serve 基线、
+11-06 手机 8443 卡顿诊断、11-08 手机链路复核）。本文件只保留运行拓扑、构建配方与排障手册。

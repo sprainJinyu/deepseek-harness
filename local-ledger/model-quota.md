@@ -2,6 +2,18 @@
 
 [返回本机 dsh 台账](../LOCAL_LEDGER.md)
 
+<a id="v0-3-1"></a>
+
+## 2026-11-14（v0.3.1：DS 额度改读 Magpie 网关，5h 时间不再缺失）
+- **额度对不上**：面板 09:56 仍显示 91/97/99，是 11-13 23:18 的本地缓存；Magpie 网关 `GET http://127.0.0.1:3425/v1/magpie/quotas` 在 10:24 被调用时刷新上游，opencode-go 实际为 5h used 35 / 7d used 19 / Month used 9（剩余 65/81/91），readAt 随刷新前进。
+- **5h 看不到时间**：`opencode-go` 窗口只有 `resetsAt`、无 `resetSecs`；客户端兜底用 `resetsAt - now` 算倒计时，缓存过期时算出 0 被静默隐藏。改为过期显式显示「已于 {time} 重置，待刷新」。
+- **实现**：
+  - `magpie.js` 新增 `normalizeGatewayQuotas`（网关 `{data:[...]}` → 与 quotas.json 同构）与 `readMagpieQuotasLive`（网关 1.5s 超时 → 回退文件），`formatWindow` 优先用网关下发的 `remaining`；
+  - `index.js` DS 分支改用 live 读取并回传 `source`；
+  - `client.js` DS 面板补「更新于」时间、>10 分钟陈旧提示与过期重置文案。
+- **验证**：13/13 单测（新增网关归一、remaining 优先、网关不可用回退文件 3 项）与语法检查通过；重挂后 `/model-quota?provider=magpie-gemini&model=opencode-go/deepseek-v4.1-flash` 返回 `source=gateway`，剩余 64/81/91（5h 已于检查时继续消耗）；top-zjy 仍 400；Gemini 接口正常；3080 serve 的 client bundle（rev=22561cd7706c）已含 `resetPassed` 与「更新于」。
+- **注意**：Magpie 网关刷新有节流（连续调用 readAt 不变），面板仅在打开时请求一次，符合预期。
+
 <a id="v0-3-0"></a>
 
 ## 2026-11-13（v0.3.0：Magpie 下 DeepSeek 的 DS 额度入口，指标为剩余量）
@@ -47,3 +59,15 @@
   - `npm test` 6/6 单测通过；
   - Host 实时接口验证：`curl http://127.0.0.1:3080/model-quota?provider=magpie-gemini` 正常返回 Antigravity 配额；`curl http://127.0.0.1:3080/grok-quota` 兼容路由通过；
   - live Slots 查询：`conversation.input.right` 下 `model-quota`（order 14）active 生效。
+
+<a id="v0-2-2-remaining"></a>
+
+## 2026-11-06 · model-quota 数据显示口径调整
+
+- 用户反馈 Gemini 配额弹窗中显示的 12.3%、29.2%（已用量）改成剩余的值。`magpie.js` 的 `formatWindow` 计算并下发 `remainingPercent`（100 - used），`client.js` 对应更新为展示剩余百分比（86.1%、70.4%、100%）。单元测试更新并全量通过，实时接口已验证。
+
+<a id="v0-2-2-grok-misjudge"></a>
+
+## 2026-11-06 · model-quota 修复 Grok 被误判为 Gemini
+
+- DSH 中多模型共用 `magpie-gemini` 路由（包含 `grok/grok-4.7` 与 `antigravity/gemini-3.8-flash`）。新增 `resolveQuotaTarget(provider, model)` 细粒度判决逻辑：模型名包含 `grok` 时精准归入 Grok 目标，入口展示「周限额」并拉取 Grok 周池配额；仅在模型为 gemini/antigravity 时展示「Gemini 额度」。切模型时自动收起面板并清空旧视图，单元测试 8/8 全绿。
