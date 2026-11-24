@@ -87,6 +87,26 @@
   - 探针验证：`dsh --version` = `0.2.2-rc.3`；HTTP 3080 端口存活；
   - 日志核验：`~/logs/dsh/dsh-web.log` 干净，所有插件（threadflow-v2、session-favorites、usage-stats、dsh-session-grove、archive-retention、dsh-vision-link、dsh-codex-subscription）均以正常生命周期载入，零跳过告警；官方 API Key 加载 2 个模型成功。
 
+<a id="v0-2-2-rc-5"></a>
+
+## 2026-11-24（平滑升级至 v0.2.2-rc.5 并全量守护本地定制特性）
+- 目标：合并官方最新候选版 `dsh-v0.2.2-rc.5`（含 rc.4 内容安全/拒答码 `CONTENT_REFUSED` 与 LiveShare Electron Tunnel 修复 + rc.5 Web 搜索双通道智能路由 `#8707`，DeepSeek 官方模型默认走 Messages 内置服务端搜索）。
+- 升级前置整理与防灾快照：
+  1. 固化本地工作区既有改动：L0/L1/L2 台账重构（commit `d3da59d061`）、client 延迟批加载 `adoptDeferred` 与 `file-path` 祖先回退解析（修复 `boot.ts` `prefer-const` lint 后 commit `2eab49c270`）。
+  2. 安全备份分支：`backup/before-rc-5-upgrade`。
+  3. 用户运行配置快照：`rsync -a --exclude="node_modules" --exclude=".git" --exclude="sessions" /Users/zjy/.dsh/ /Users/zjy/.dsh.bak-20261124/`。
+- 合并与构建：
+  - `mise exec -- git merge dsh-v0.2.2-rc.5`：**零冲突**平滑合入（448 files changed）。
+  - `mise exec -- pnpm install`：398 个 workspace 项目 3.1s 完成对齐。
+  - `mise exec -- pnpm build`：10/10 门禁全绿（58.45s，输出 499 client artifacts）。
+- 自动化测试回归：
+  - 核心 + 定制包回归（`llm-deepseek` / `web` / `tool-web` / `web-search-deepseek` / `ui-settings-web-search` / `ui-primitives` / `modules` / `ui-chat` / `web(client)` / `ui-conversation` / `ui-workspace`）：**290 文件、6309/6309 用例全绿**；
+  - 桌面布局与注意力提示（`ui-layout`）：**7 文件、133/133 用例全绿**；
+  - 本地关键插件：`model-quota` **13/13**、`dsh-vision-link` **27/27** 全绿。
+- 服务重载与核验：
+  - `dsh --version` = `0.2.2-rc.5`，`dsh --profile web --dump-config` 校验通过，`dsh plugin --profile web --version` = `12.3.4`；
+  - `launchctl kickstart -k gui/$(id -u)/com.deepseek.dsh-web` 重启守护后，`http://127.0.0.1:3080/` 返回 401 标准鉴权页，`~/logs/dsh/dsh-web.log` 新启动段所有插件正常挂载，零警告零错误。
+
 ## 历史明细（已归档）
 
 早期阶段原文按月份下沉到 L2，检索入口：[2026-10](archive/2026-10/timeline.md)。

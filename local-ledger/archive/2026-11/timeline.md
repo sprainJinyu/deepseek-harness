@@ -4,6 +4,7 @@
 
 > 一条一天一行，按时间倒序；正文在各主题文件，这里只回答「哪天发生了什么、去哪看」。
 
+- 11-24 · 升级至 v0.2.2-rc.5（Web 搜索双通道路由 + `CONTENT_REFUSED` 收敛 + 本地延迟加载/UI定制零冲突保留） · [明细](../../upgrades.md#v0-2-2-rc-5)
 - 11-20 · a2ui 卡片撞名：客户端 rev 变更后双实例，改 warn + 升 0.2.1 · [明细](../../service-incidents.md#nov20-a2ui-reload-collision)
 - 11-20 · 装 `@tt-a1i/archify-dsh` 1.1.0（skill-only，无工具/网络/安装钩子），同会话技能即时生效，CLI 冒烟出图 824 KB · [明细](../../archify.md)
 - 11-19 · 手机端改走 `dsh.zjinyu.top:8444`（域名 + 通配证书 + Caddy + basic_auth），同域挂自建 Alma 中继 `relay.zjinyu.top:8445`；记下 hostport / `/api` 栅栏 / catch-all 三个坑 · [明细](../../mobile-access.md#d1119-02)

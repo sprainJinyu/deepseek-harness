@@ -29,7 +29,7 @@
 | 主题 | 文件 | 现状一句话 | 规模 |
 | --- | --- | --- | --- |
 | 运行 / 构建 / 排障 | [runtime-and-build.md](local-ledger/runtime-and-build.md) | 拓扑、构建配方、上游缺陷 | 6.6K |
-| 版本升级 | [upgrades.md](local-ledger/upgrades.md) | v0.2.2-rc.3；10 月已归档 | 7.5K |
+| 版本升级 | [upgrades.md](local-ledger/upgrades.md) | v0.2.2-rc.5；10 月已归档 | 9.2K |
 | Threadflow 看板 | [threadflow.md](local-ledger/threadflow.md) | V2 0.1.0 在用，未真机验收 | 11.8K |
 | 调查工作台 | [investigation.md](local-ledger/investigation.md) | 0.5.0 已装，台账缺 0.5.0 | 5.6K |
 | 模型额度 | [model-quota.md](local-ledger/model-quota.md) | v0.3.1 走 Magpie 网关实时读取 | 7.4K |
