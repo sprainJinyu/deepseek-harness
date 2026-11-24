@@ -48,6 +48,11 @@ export class ClientEntries {
   /** Admits only Host graphs of the page's boot release. */
   private readonly release: ReleaseChangeGate
   private readonly managed = new Map<string, Entry>()
+  /**
+   * Rows held out of the initial roster: their factories are not imported until
+   * {@link adoptDeferred} runs, so a page can paint before they arrive.
+   */
+  private readonly deferred = new Set<string>()
   private readonly revisions = new Map<string, string>()
   private loader: Loader | undefined
   private queue: Promise<void> = Promise.resolve()
@@ -81,10 +86,12 @@ export class ClientEntries {
    * plugin) is logged and stays an inactive entry, so one row cannot abort startup before the boot audit.
    * @param loader - Page Loader, already configured with the module system.
    * @param manifest - Initial roster audited by the boot caller.
+   * @param options - `defer` names rows that stay out of this roster until {@link adoptDeferred}.
    * @returns after initial entries and their activation settle; boot owns its activation audit.
    */
-  start(loader: Loader, manifest: BootManifest): Promise<void> {
+  start(loader: Loader, manifest: BootManifest, options?: { readonly defer?: Iterable<string> }): Promise<void> {
     if (this.loader !== undefined) throw new Error('client-modules: entries already started')
+    for (const id of options?.defer ?? []) this.deferred.add(id)
     this.loader = loader
     this.desired = manifest
     loader.ctx.effect(() => () => {
@@ -93,11 +100,31 @@ export class ClientEntries {
       return this.queue
     }, 'client-modules: entry reconciliation')
     return this.enqueue(async () => {
-      await Promise.all(this.desired.plugins.map(async ({ id }) => {
-        await this.create(loader, id).catch((error: unknown) => { loader.ctx.logger.error(error) })
-      }))
+      await Promise.all(this.desired.plugins
+        .filter(({ id }) => !this.deferred.has(id))
+        .map(async ({ id }) => {
+          await this.create(loader, id).catch((error: unknown) => { loader.ctx.logger.error(error) })
+        }))
       await loader.await()
       for (const row of this.modules.manifest.modules) this.revisions.set(row.id, row.rev)
+    })
+  }
+
+  /**
+   * Adopt every row held back by {@link start}: the roster joins them and the
+   * queue imports their bundles (one batch script per deferred batch) before
+   * each entry is created. Failures stay in {@link state} and never reject the
+   * caller's boot; call it after the first paint.
+   * @returns after the deferred reconciliation settles.
+   */
+  adoptDeferred(): Promise<void> {
+    if (this.deferred.size === 0 || this.stopped) return Promise.resolve()
+    this.deferred.clear()
+    return this.enqueue(() => this.reconcile(this.generation)).catch((error: unknown) => {
+      this.publish({ syncing: false, failures: [
+        ...this.snapshot.failures.filter(failure => failure.id !== 'deferred'),
+        { id: 'deferred', message: String(error) },
+      ] })
     })
   }
 
@@ -224,6 +251,7 @@ export class ClientEntries {
     }
     for (const row of manifest.modules) {
       if (!this.current(generation)) break
+      if (this.deferred.has(row.id)) continue
       try {
         const entry = this.managed.get(row.id)
         if (entry === undefined) {

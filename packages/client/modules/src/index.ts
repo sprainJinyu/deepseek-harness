@@ -643,6 +643,25 @@ window.__ModuleLoader__={
  * already-loaded entries aggregates into one loud throw (FAILED fiber; the
  * boot activation audit reports it).
  */
+/**
+ * Client ids the page may import after its first paint. Profile rows carry
+ * `deferClientPlugins`; `DSH_CLIENT_DEFERRED_PLUGINS` (comma separated) unions
+ * over it so an A/B or a rollback needs no rebuild. Unknown ids are ignored.
+ * @param value - the profile config value, of any shape.
+ * @returns the deferred id set, empty when nothing is configured.
+ */
+function readDeferredIds(value: unknown): Set<string> {
+  const ids = new Set<string>()
+  if (Array.isArray(value)) {
+    for (const id of value) if (typeof id === 'string' && id !== '') ids.add(id)
+  }
+  for (const candidate of (process.env.DSH_CLIENT_DEFERRED_PLUGINS ?? '').split(',')) {
+    const id = candidate.trim()
+    if (id !== '') ids.add(id)
+  }
+  return ids
+}
+
 export class ClientModuleRegistry extends Service {
   static inject = ['loader']
 
@@ -656,6 +675,8 @@ export class ClientModuleRegistry extends Service {
   private readonly rebuildListeners = new Set<(id: string, rev: string) => void>()
   private readonly graphListeners = new Set<() => void>()
   private readonly dirty = new Set<string>()
+  /** Client ids whose batch is composed as `deferred` instead of `application`. */
+  private readonly deferredIds: Set<string>
   private responses = new Map<string, LazyResponse>()
   private batchResponses = new Map<string, LazyResponse>()
   /** One prior graph generation covers a request racing the HMR recomposition that replaced its URL. */
@@ -668,8 +689,9 @@ export class ClientModuleRegistry extends Service {
    * Bundle routes follow the optional Web carrier's injected lifecycle.
    * @param ctx - plugin context carrying Loader and an optional Web carrier.
    */
-  constructor(ctx: Context) {
+  constructor(ctx: Context, config?: { readonly deferClientPlugins?: unknown }) {
     super(ctx, 'clientModules')
+    this.deferredIds = readDeferredIds(config?.deferClientPlugins)
     const { version } = createRequire(import.meta.url)('../package.json') as { version: string }
     // The client build fixes this read into the built Host artifact.
     const commit = process.env.DSH_CLIENT_COMMIT_HASH
@@ -832,8 +854,15 @@ export class ClientModuleRegistry extends Service {
     for (const records of partitionComboRecords(bootstrap)) {
       artifacts.push(buildBatch('bootstrap', records, this.readSourceMap))
     }
-    for (const records of partitionComboRecords(application)) {
+    // Deferred rows get their own batches: no preload row, so their bytes arrive
+    // only when the page's post-mount stage imports them.
+    const deferred = application.filter(record => this.deferredIds.has(record.entry.id))
+    const eager = application.filter(record => !this.deferredIds.has(record.entry.id))
+    for (const records of partitionComboRecords(eager)) {
       artifacts.push(buildBatch('application', records, this.readSourceMap))
+    }
+    for (const records of partitionComboRecords(deferred)) {
+      artifacts.push(buildBatch('deferred', records, this.readSourceMap))
     }
 
     const batchResponses = new Map<string, LazyResponse>()

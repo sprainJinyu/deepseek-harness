@@ -79,6 +79,7 @@ export class AppWebEntry {
       })
       this.manifest = this.modules.manifest
 
+      const deferred = this.manifest.plugins.filter(row => row.deferred).map(row => row.id)
       const prefetching = this.prefetchImmediateTier()
       const ctx = new Context()
       this.ctx = ctx
@@ -88,6 +89,7 @@ export class AppWebEntry {
         ctx,
         modules: this.modules,
         manifest: this.manifest,
+        ...deferred.length === 0 ? {} : { defer: deferred },
         // A failed entry may be optional; only the audit decides whether the boot page reports a failure.
         onEntryState: (name, state) => {
           if (state !== 'failed') this.page.setState(name, state)
@@ -99,6 +101,7 @@ export class AppWebEntry {
       // renderer draws is the one the first frame measures.
       this.stopDragRecall = installWindowDragRecall({ document: this.container.ownerDocument })
       await mountClient(ctx, this.container)
+      this.adoptDeferred()
     } catch (reason) {
       console.error(reason)
       if (onFailure !== undefined) onFailure(reason)
@@ -116,10 +119,39 @@ export class AppWebEntry {
     this.page.dispose()
   }
 
+  /**
+   * Import the deferred tier after the first frame. The trigger is the reader's
+   * first gesture (pointerdown/keydown/touchstart, captured once) with a 3 s
+   * fallback for a passive reader: waiting for interaction keeps the 1.5 MB
+   * deferred download off a phone that only glanced at the page. Failures keep
+   * surfacing in the entries snapshot and never unmount the running client.
+   */
+  private adoptDeferred(): void {
+    if (!this.manifest.plugins.some(row => row.deferred)) return
+    let started = false
+    const adopt = (): void => {
+      if (started) return
+      started = true
+      for (const type of ['pointerdown', 'keydown', 'touchstart'] as const) {
+        this.container.ownerDocument.removeEventListener(type, adopt, true)
+      }
+      clearTimeout(fallback)
+      void this.modules.entries.adoptDeferred().catch((error: unknown) => {
+        console.warn('web boot: deferred client entries did not activate', error)
+      })
+    }
+    for (const type of ['pointerdown', 'keydown', 'touchstart'] as const) {
+      this.container.ownerDocument.addEventListener(type, adopt, { capture: true, once: true })
+    }
+    const fallback = setTimeout(adopt, 3000)
+  }
+
   /** Prefetch stage-one bundles and their dynamic requests before concurrent plugin imports. */
   private async prefetchImmediateTier(): Promise<void> {
     await Promise.all(this.manifest.plugins
-      .filter(row => row.immediately)
+      // A deferred row's batch is the whole post-mount tier: prefetching such a row
+      // here would pull that tier onto the first-paint path.
+      .filter(row => row.immediately && row.deferred !== true)
       .map(row => this.modules.prefetch(row.id).catch((_prefetchError: unknown) => {
         // Prefetch only starts transport early; the Loader import retries and reports this bundle failure.
       })))

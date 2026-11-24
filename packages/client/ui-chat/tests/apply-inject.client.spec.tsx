@@ -82,7 +82,13 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
   const openWorkspacePath = vi.fn<ClientRemote['session']['openWorkspacePath']>(
     () => Promise.resolve({ ok: true, value: { opened: true } }),
   )
-  runtime.remote.provideNamespaces({ session: { openWorkspacePath } })
+  const statFile = vi.fn<(sessionId: SessionId, path: string) => Promise<{ ok: true; value: { absolutePath: string; version: string } }>>(
+    async (_sessionId, path) => ({ ok: true, value: { absolutePath: path, version: '1' } }),
+  )
+  runtime.remote.provideNamespaces({
+    session: { openWorkspacePath },
+    workspaceFiles: { stat: statFile },
+  })
   const openSession = vi.fn<(id: SessionId) => void>()
   runtime.ctx.provide('uiWorkspace', {
     openWorkspace: vi.fn(async (_workspaceId: WorkspaceId, beforeOpen: (id: SessionId) => void) => {
@@ -138,7 +144,7 @@ async function bench(initialSettings?: ChatSettings, withBrowserRegistry = true,
       return preference as LinkOpeningRowInjected
     },
     runtime, chat, chatSettings, browserAvailable,
-    layout, openWorkspacePath, sidebarRight, sidebarRightTabs, session, chatViewApi, chatFlowApi, rootReference, openSession,
+    layout, openWorkspacePath, sidebarRight, sidebarRightTabs, session, chatViewApi, chatFlowApi, rootReference, openSession, statFile,
   }
 }
 
@@ -312,6 +318,24 @@ describe('Chat inject API', () => {
     // A line travels as the `file` type's navigation parameter, not in the address.
     await injected.openFile('src/a.ts', { line: 7 })
     expect(b.sidebarRight.openResource).toHaveBeenLastCalledWith('dsh-resource://file/session/root-1/src/a.ts', { params: { line: 7 } })
+    await b.runtime.dispose()
+  })
+
+  it('finds a link written against the tree root above the working directory', async () => {
+    const b = await bench()
+    const { injected } = b.chatViewApi(b.rootReference)
+    await b.runtime.sessions.setProjection(ROOT, 'workingDirectory', '/proj/agents/role')
+    // The click resolves against `agents/role`; only the tree root holds the file.
+    b.statFile.mockImplementation(async (_sessionId, path) => path === '/proj/notes/a.md'
+      ? { ok: true, value: { absolutePath: '/proj/notes/a.md', version: '1' } }
+      : { ok: false, error: { code: 'workspace-file/not-found', message: `no entry at "${path}"`, details: { path } } } as never)
+    await injected.openFile('notes/a.md')
+    expect(b.sidebarRight.openResource).toHaveBeenLastCalledWith('dsh-resource://file/session/root-1/notes/a.md')
+    expect(b.statFile.mock.calls.map(([, path]) => path)).toEqual([
+      '/proj/agents/role/notes/a.md',
+      '/proj/agents/notes/a.md',
+      '/proj/notes/a.md',
+    ])
     await b.runtime.dispose()
   })
 

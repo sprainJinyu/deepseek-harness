@@ -14,7 +14,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-sidebar-browser/client'
 import type {} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 // The `file` entry of `SidebarRightResourceParamsMap`, which types `{ params: { line } }` below.
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-documentpreview/client'
-import { fileAddressFor, resolveWorkspacePath } from '@deepseek-ai/dsh-util-workspace-path'
+import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
 // Type-only service and declaration merges used by the apply world.
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
@@ -31,7 +31,7 @@ import type {
 import type { ChatSnapshot } from './contract/snapshot.ts'
 import { EMPTY_CHAT_SNAPSHOT } from './contract/snapshot.ts'
 import { ApprovalCommand } from './chat/ApprovalCommand.tsx'
-import { sessionFilePath } from './file-path.ts'
+import { locateSessionFile, sessionFilePath, workspaceFileStat, type WorkspaceFilesStat } from './file-path.ts'
 import { ChatView } from './chat/ChatView.tsx'
 import { ChatFlow } from './chat/ChatFlow.tsx'
 import { registerChatNodeRenderers } from './chat/register-node-renderers.ts'
@@ -87,6 +87,13 @@ export const inject = [
  * @param ctx - Client root context.
  */
 export function apply(ctx: Context): void {
+  // A namespaced Remote is reachable only through an injected scope: this child
+  // stays inactive where no workspace-files carrier is mounted, so a click keeps
+  // its pre-existing resolution instead of failing on a guarded read.
+  let workspaceFiles: WorkspaceFilesStat | undefined
+  ctx.inject(['remote.workspaceFiles'], (scope) => {
+    workspaceFiles = scope.remote.workspaceFiles
+  })
   const quotaNotice = createSnapshotStore<QuotaNoticeState | null>(null)
   let quotaNoticeSeq = 0
   // Each hold is its own token, so a release can only drop the hold it was
@@ -262,7 +269,10 @@ export function apply(ctx: Context): void {
           // it. A relative path resolves from the Session's working directory
           // at click time, which a directory change can move away from the
           // workspace root; links from earlier Turns follow later changes. A
-          // path inside the workspace is addressed under this
+          // link written against a tree root above that directory — the common
+          // case for a Session working in one folder of a monorepo — is found
+          // again by searching the nearest ancestors before the not-found line
+          // is shown. A path inside the workspace is addressed under this
           // session's scope, `dsh-resource://file/session/<id>/<path>`; an
           // absolute path elsewhere keeps its absolute spelling in the same
           // Session's address. Which tab type claims the address is the
@@ -274,7 +284,8 @@ export function apply(ctx: Context): void {
           openFile: async (path, options) => {
             const cwd = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
             const current = session.projections.faceOf('workingDirectory').getSnapshot() as string | null | undefined
-            const url = fileAddressFor(sessionId, cwd, resolveWorkspacePath(current ?? undefined, path))
+            const target = await locateSessionFile(current ?? cwd, path, workspaceFileStat(workspaceFiles, sessionId))
+            const url = fileAddressFor(sessionId, cwd, target)
             if (options?.line === undefined) ctx.sidebarRight.openResource(url)
             else ctx.sidebarRight.openResource(url, { params: { line: options.line } })
             await Promise.resolve()

@@ -42,6 +42,13 @@ export interface ClientBootOptions {
   readonly manifest: BootManifest
   /** Per-entry state reporting (the boot page); omitted when no one renders progress. */
   readonly onEntryState?: (name: string, state: EntryStateLabel) => void
+  /**
+   * Rows the caller adopts after the first paint ({@link ClientModuleSystem.entries}
+   * `adoptDeferred`). They are absent from this stage's roster, so their bundles
+   * stay off the first-paint critical path; the audit below only judges what it was
+   * given.
+   */
+  readonly defer?: readonly string[]
 }
 
 /**
@@ -68,13 +75,27 @@ export async function bootClient(options: ClientBootOptions): Promise<void> {
 
   const rows = manifest.plugins.map(row => row.id)
   for (const name of rows) onEntryState?.(name, 'loading')
-  await options.modules.entries.start(loader, manifest)
+  await options.modules.entries.start(loader, manifest, {
+    ...options.defer === undefined ? {} : { defer: options.defer },
+  })
   for (const entry of loader.entries()) {
     if (entry.fiber === undefined) onEntryState?.(entry.options.name, 'failed')
   }
 
   await loader.await()
-  await assertEntriesActive(ctx, options.modules)
+  const strictPending = options.defer !== undefined && options.defer.length > 0
+  try {
+    await assertEntriesActive(ctx, options.modules, undefined, { strictPending })
+  } catch (error) {
+    // A deferred package owns a service an eager entry waits on. Degrade instead of
+    // failing the page: adopt the whole roster now, audit again loosely, and report
+    // the conflict. Slow is acceptable; a blank page is not.
+    if (!strictPending) throw error
+    console.warn('web boot: deferred roster conflicts with eager entries; adopting every row', error)
+    await options.modules.entries.adoptDeferred()
+    await loader.await()
+    await assertEntriesActive(ctx, options.modules, undefined, { strictPending: false })
+  }
 }
 
 /**
@@ -89,6 +110,8 @@ export async function bootClient(options: ClientBootOptions): Promise<void> {
  *   failed to import or was rejected at creation (its module exports no plugin); like the
  *   Host audit's `failed to import`, both are reported as an import failure.
  * @param warn - sink for the optional-entry warning.
+ * @param options - `strictPending` rejects when an entry waits on a missing service,
+ *   which a deferred roster turns into a permanent pending state.
  * @returns resolves after any optional-entry warning.
  * @throws {Error} rejects when a required entry is inactive, listing every non-active entry with its
  *   reason and marking the required ones; no warning is written in that case.
@@ -97,6 +120,7 @@ export async function assertEntriesActive(
   ctx: Context,
   modules: Pick<ClientModuleLoader, 'importError'>,
   warn: (message: string) => void = (message) => { console.warn(message) },
+  options?: { readonly strictPending?: boolean },
 ): Promise<void> {
   const failures: { name: string; reason: string }[] = []
   for (const entry of ctx.loader.entries()) {
@@ -123,6 +147,17 @@ export async function assertEntriesActive(
     }
   }
   if (failures.length === 0) return
+  if (options?.strictPending === true) {
+    const waiting = failures.filter(({ reason }) => reason.startsWith('pending ('))
+    if (waiting.length > 0) {
+      const lines = waiting.map(({ name, reason }) => `${name}: ${reason}`)
+      throw new Error(
+        'web boot: deferred client rows left eager entries waiting on services\n'
+        + `${lines.join('\n')}\n`
+        + 'Move the packages providing these services out of the deferred list.',
+      )
+    }
+  }
   const isRequired = (name: string): boolean => requiredClientEntryNames.has(name)
   const required = failures.filter(({ name }) => isRequired(name)).length
   if (required > 0) {
